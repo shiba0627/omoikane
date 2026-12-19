@@ -1,0 +1,27 @@
+<article class="page">
+  <h1>{{ page.title }}</h1>
+  <p class="meta muted">{{ page.type }}{% if page.author %} ・ {{ page.author }}{% endif %} ・ {{ "HTML" if page.format == "html" else "Markdown" }} ・ 更新 {{ page.updated_at|localtime }} ・ 版 {{ page.version }}</p>
+  {% if error %}<p class="notice" role="alert">エラー：{{ error }}</p>{% endif %}
+  <div class="actions">
+    <a class="button" href="/pages/{{ page.id }}/edit{{ sq }}">{{ "編集" if page.format == "markdown" else "情報を編集" }}</a>
+    <form method="post" action="/pages/{{ page.id }}/trash" class="inline">
+      <input type="hidden" name="version" value="{{ page.version }}">
+      <button type="submit">ゴミ箱へ移す</button>
+    </form>
+  </div>
+  {% if page.format == "html" %}
+  {% if not page.deleted_at %}
+  <details class="replace">
+    <summary>ファイルを置き換える</summary>
+    <form method="post" action="/pages/{{ page.id }}/replace?version={{ page.version }}" enctype="multipart/form-data">
+      <p class="muted">新しいHTMLファイル（.html、.htm）で本文を置き換えます。タイトル、作成者、種類は変わりません。</p>
+      <input type="file" name="files" aria-label="置き換えるHTMLファイル">
+      <div class="actions"><button type="submit">置き換える</button></div>
+    </form>
+  </details>
+  {% endif %}
+  <iframe class="html-frame" src="/pages/{{ page.id }}/raw" sandbox="{{ IFRAME_SANDBOX }}" referrerpolicy="no-referrer" title="{{ page.title }}"></iframe>
+  {% else %}
+  <div class="rendered">{{ html|safe }}</div>
+  {% endif %}
+</article>

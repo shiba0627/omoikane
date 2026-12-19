@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
+  <title>{% block title %}Omoikane{% endblock %}</title>
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/vendor/katex/katex.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <button type="button" id="menu-toggle" aria-expanded="{{ 'true' if sidebar_open else 'false' }}" aria-controls="sidebar">メニュー</button>
+    <span class="brand">Omoikane</span>
+  </header>
+  <div id="session-banner" class="notice session-banner" role="alert" hidden>
+    <span id="session-banner-text">ログインが切れました。書いた内容はこの画面に残っています。</span>
+    <a id="session-banner-link" href="/login" target="_blank" rel="noopener">ログイン画面を新しいタブで開く</a>
+    <span>（ログインしてからこの画面に戻り、もう一度保存してください）</span>
+  </div>
+  <div class="layout">
+    <nav id="sidebar" class="sidebar{% if sidebar_open %} open{% endif %}" aria-label="ページ一覧">
+      <a class="brand" href="/">Omoikane</a>
+      <div class="side-top">
+        <a class="button side-link" href="/pages/new{{ sq }}"{% if cur == '/pages/new' %} aria-current="page"{% endif %}>新規</a>
+        <a class="button side-link" href="/import{{ sq }}"{% if cur == '/import' or cur.startswith('/import/') %} aria-current="page"{% endif %}>取り込み</a>
+      </div>
+      <form id="search-form" class="search" role="search" action="/search" method="get">
+        <label class="visually-hidden" for="search-q">検索語</label>
+        <input type="search" id="search-q" name="q" value="{{ q }}" placeholder="タイトルと本文を検索" autocomplete="off" maxlength="200">
+        <div class="search-row">
+          <label class="visually-hidden" for="search-type">種類</label>
+          <select id="search-type" name="type">
+            <option value="">すべての種類</option>
+            {% for t in types %}<option value="{{ t }}"{% if t == ftype %} selected{% endif %}>{{ t }}</option>{% endfor %}
+          </select>
+          <button type="submit">検索</button>
+        </div>
+      </form>
+      <p id="search-status" class="notice" role="status" hidden></p>
+      <div id="list-area" class="side-list" aria-live="polite">{% include "_list.html" %}</div>
+      <div class="side-bottom">
+        <a class="side-link" href="/trash{{ sq }}"{% if cur == '/trash' %} aria-current="page"{% endif %}>ゴミ箱</a>
+        <a class="side-link" href="/data{{ sq }}"{% if cur == '/data' %} aria-current="page"{% endif %}>データ</a>
+        <form method="post" action="/logout" class="inline" data-no-session-check><button type="submit" class="side-link">ログアウト</button></form>
+      </div>
+    </nav>
+    <main class="content">{% block content %}{% endblock %}</main>
+  </div>
+</body>
+</html>

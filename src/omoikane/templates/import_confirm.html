@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import type_select %}
+{% block title %}取り込みの確認 - Omoikane{% endblock %}
+{% block content %}
+  <div data-unsaved>
+  <h1>取り込みの確認{% if draft.position and draft.position[1] > 1 %}（{{ draft.position[0] }} / {{ draft.position[1] }}）{% endif %}</h1>
+  <p class="muted">まだ保存されていません。内容を確かめて「保存する」か「取り消す」を押してください。{% if draft.filename %}ファイル：{{ draft.filename }}{% endif %}</p>
+  {% if message %}<p class="notice" role="alert">{{ message }}</p>{% endif %}
+  {% if draft.errors %}
+  <div class="notice" role="alert">
+    <p><strong>次のファイルは取り込めませんでした。</strong></p>
+    <ul>{% for e in draft.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+  {% if draft.notes %}
+  <div class="notice"><ul>{% for n in draft.notes %}<li>{{ n }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <form method="post" action="/import/{{ draft_id }}/format" id="format-form" class="format-switch">
+    <fieldset>
+      <legend>形式</legend>
+      <label><input type="radio" name="format" value="markdown"{% if fmt == "markdown" %} checked{% endif %}> Markdown</label>
+      <label><input type="radio" name="format" value="html"{% if fmt == "html" %} checked{% endif %}> HTML</label>
+      <button type="submit">この形式で読み直す</button>
+      <span class="muted">タイトルなどは読み直され、入力した内容は消えます。</span>
+    </fieldset>
+  </form>
+  <form method="post" action="/import/{{ draft_id }}" id="import-form">
+    <div class="fields">
+      <label for="f-title">タイトル</label>
+      <input type="text" id="f-title" name="title" value="{{ form.title }}">
+      <label for="f-type">種類</label>
+      {{ type_select(types, form.type) }}
+      <label for="f-author">作成者</label>
+      <input type="text" id="f-author" name="author" value="{{ form.author }}">
+    </div>
+    <p class="meta muted">作成日：{{ draft.created_at|localtime }}</p>
+    {% if existing %}
+    <fieldset class="notice">
+      <legend>同じタイトルのページがあります</legend>
+      <p>「{{ existing.title }}」（{{ existing.type }}、更新 {{ existing.updated_at|localtime }}、版 {{ existing.version }}）</p>
+      <input type="hidden" name="existing_id" value="{{ existing.id }}">
+      <input type="hidden" name="existing_version" value="{{ existing.version }}">
+      <p><label><input type="radio" name="mode" value="new" checked> 新しいページとして保存する</label></p>
+      {% if existing.format == "markdown" and fmt == "markdown" %}
+      <p><label><input type="radio" name="mode" value="append"> そのページの末尾に追記する</label></p>
+      {% endif %}
+      <p><label><input type="radio" name="mode" value="replace"> そのページの本文を置き換える</label>
+        <span class="muted">（元の本文は戻せません）</span></p>
+    </fieldset>
+    {% else %}
+    <input type="hidden" name="mode" value="new">
+    {% endif %}
+    <h2>本文のプレビュー</h2>
+    {% if fmt == "html" %}
+    <iframe class="html-frame preview-frame" id="preview" src="/import/{{ draft_id }}/raw" sandbox="{{ IFRAME_SANDBOX }}" referrerpolicy="no-referrer" title="本文のプレビュー"></iframe>
+    {% else %}
+    <div class="rendered boxed" id="preview">{{ preview|safe }}</div>
+    {% endif %}
+    <div class="actions">
+      <button type="submit" class="primary">保存する</button>
+    </div>
+  </form>
+  <form method="post" action="/import/{{ draft_id }}/cancel" class="actions">
+    <button type="submit">取り消す</button>
+  </form>
+  </div>
+{% endblock %}

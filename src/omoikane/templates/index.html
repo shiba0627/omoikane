@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+  {% if page %}{% include "_page_body.html" %}
+  {% else %}
+  <h1>Omoikane</h1>
+  <p class="muted">ページはまだありません。「新規」から作るか、<a href="/import">取り込み</a>からMarkdownを入れられます。</p>
+  {% endif %}
+{% endblock %}

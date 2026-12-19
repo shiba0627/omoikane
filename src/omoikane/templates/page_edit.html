@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import textarea, type_select %}
+{% block title %}{{ "編集" if page else "新規" }} - Omoikane{% endblock %}
+{% block content %}
+  <h1>{{ "編集：" ~ page.title if page else "新規ページ" }}</h1>
+  {% set md = (not page) or page.format == "markdown" %}
+  {% if page and not md %}<p class="muted">HTMLページの本文は編集できません。タイトル、作成者、種類を変えられます。本文は、ページの「ファイルを置き換える」で入れ替えます。</p>{% endif %}
+  {% if own and md %}
+  <section class="notice" data-unsaved>
+    <h2>あなたの編集内容（まだ保存されていません）</h2>
+    <p>下の編集欄は最新の内容です。必要な部分を、ここからコピーして反映してください。</p>
+    <label for="own-body">本文</label>
+    {{ textarea("own_body", own.body, 'id="own-body" readonly rows="8"') }}
+  </section>
+  {% endif %}
+  <form method="post" action="{{ '/pages/%d/edit'|format(page.id) if page else '/pages/new' }}" data-guard id="edit-form">
+    {% if page %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+    <div class="fields">
+      <label for="f-title">タイトル</label>
+      <input type="text" id="f-title" name="title" value="{{ form.title }}">
+      <label for="f-type">種類</label>
+      {{ type_select(types, form.type) }}
+      <label for="f-author">作成者</label>
+      <input type="text" id="f-author" name="author" value="{{ form.author }}">
+    </div>
+    {% if md %}
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="edit" aria-selected="true">編集</button>
+      <button type="button" role="tab" data-tab="preview" aria-selected="false">プレビュー</button>
+    </div>
+    <div class="editor-grid" data-tab="edit">
+      <div class="pane pane-edit">
+        {{ textarea("body", form.body, 'id="f-body" rows="24" hx-post="/preview" hx-trigger="input changed delay:400ms" hx-target="#preview" hx-swap="innerHTML" hx-sync="this:replace"') }}
+      </div>
+      <div class="pane pane-preview">
+        <div id="preview" class="rendered" aria-live="polite">{{ preview|safe }}</div>
+      </div>
+    </div>
+    {% endif %}
+    <div class="actions">
+      <button type="submit" class="primary">保存</button>
+      <a href="{{ '/pages/%d'|format(page.id) if page else '/' }}">やめる</a>
+    </div>
+  </form>
+{% endblock %}

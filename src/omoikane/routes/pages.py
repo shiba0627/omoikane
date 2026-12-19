@@ -1,0 +1,186 @@
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from .. import db, importer, kinds, pages
+from ..deps import get_conn
+from ..render import render_markdown
+from .sidebar import sidebar_ctx
+from ..uploads import read_import_form
+
+router = APIRouter()
+
+
+def _render(request: Request, conn, name: str, ctx: dict, status: int = 200):
+    for k, v in sidebar_ctx(request, conn).items():
+        ctx.setdefault(k, v)
+    return request.app.state.templates.TemplateResponse(request, name, ctx, status_code=status)
+
+
+def _page_or_404(conn, page_id: int):
+    try:
+        return pages.get(conn, page_id)
+    except pages.NotFound:
+        raise HTTPException(404, "ページが見つかりません")
+
+
+def _type(conn, value: str) -> str:
+    try:
+        return pages.clean_type(conn, value)
+    except ValueError:
+        raise HTTPException(400, "種類が正しくありません")
+
+
+def _own(conn, title: str, type_: str, author: str, body: str) -> dict:
+    return {"title": pages.normalize_line(title), "type": _type(conn, type_),
+            "author": pages.normalize_line(author), "body": pages.normalize_text(body)}
+
+
+@router.get("/pages/new")
+def new_form(request: Request, conn=Depends(get_conn)):
+    return _render(request, conn, "page_edit.html", {
+        "page": None, "types": kinds.options(conn), "form": {"title": "", "type": "未分類", "author": "", "body": ""},
+        "version": None, "preview": "", "own": None})
+
+
+@router.post("/pages/new")
+def new_submit(title: str = Form(""), type: str = Form("未分類"), author: str = Form(""),
+               body: str = Form(""), conn=Depends(get_conn)):
+    page_id = pages.create(conn, title=title, body=body, author=author, type_=_type(conn, type))
+    return RedirectResponse(f"/pages/{page_id}", status_code=303)
+
+
+@router.get("/pages/{page_id}")
+def view(request: Request, page_id: int, conn=Depends(get_conn)):
+    page = _page_or_404(conn, page_id)
+    html = render_markdown(page["body"]) if page["format"] == "markdown" else None
+    return _render(request, conn, "page_view.html", {"page": page, "html": html})
+
+
+def _edit_ctx(conn, page, form, own=None):
+    md = page["format"] == "markdown"
+    return {"page": page, "types": kinds.options(conn), "form": form, "version": page["version"],
+            "preview": render_markdown(form["body"]) if md else "", "own": own}
+
+
+@router.get("/pages/{page_id}/edit")
+def edit_form(request: Request, page_id: int, conn=Depends(get_conn)):
+    page = _page_or_404(conn, page_id)
+    form = {"title": page["title"], "type": page["type"], "author": page["author"] or "",
+            "body": page["body"]}
+    return _render(request, conn, "page_edit.html", _edit_ctx(conn, page, form))
+
+
+@router.post("/pages/{page_id}/edit")
+def edit_submit(request: Request, page_id: int, version: int = Form(...), title: str = Form(""),
+                type: str = Form("未分類"), author: str = Form(""), body: str = Form(""),
+                conn=Depends(get_conn)):
+    page = _page_or_404(conn, page_id)
+    own = _own(conn, title, type, author, body)
+    try:
+        if page["format"] == "html":
+            pages.update_info(conn, page_id, version, title=own["title"], author=own["author"],
+                              type_=own["type"])
+        else:
+            pages.update(conn, page_id, version, title=own["title"], body=own["body"],
+                         author=own["author"], type_=own["type"])
+    except pages.Conflict:
+        latest = pages.get(conn, page_id)
+        return _render(request, conn, "conflict.html", {
+            "page": latest, "own": own,
+            "latest_html": render_markdown(latest["body"]) if latest["format"] == "markdown" else None,
+            "kind": "edit"}, status=409)
+    return RedirectResponse(f"/pages/{page_id}", status_code=303)
+
+
+@router.get("/pages/{page_id}/edit/rebase")
+def edit_rebase_reload(page_id: int):
+    # Reloading the rebase screen sends a GET; the caller's text is gone, so open the plain editor.
+    return RedirectResponse(f"/pages/{page_id}/edit", status_code=303)
+
+
+@router.post("/pages/{page_id}/edit/rebase")
+def edit_rebase(request: Request, page_id: int, title: str = Form(""), type: str = Form("未分類"),
+                author: str = Form(""), body: str = Form(""), conn=Depends(get_conn)):
+    """Reopen the editor on the latest content, keeping the caller's text for reference."""
+    page = _page_or_404(conn, page_id)
+    own = _own(conn, title, type, author, body)
+    form = {"title": page["title"], "type": page["type"], "author": page["author"] or "",
+            "body": page["body"]}
+    return _render(request, conn, "page_edit.html", _edit_ctx(conn, page, form, own))
+
+
+@router.post("/pages/{page_id}/replace")
+async def replace_file(request: Request, page_id: int, version: int):
+    """A new HTML file for an HTML page. Title, author and type stay."""
+    conn = db.connect(request.app.state.settings.db_path)
+    try:
+        page = _page_or_404(conn, page_id)
+        if page["format"] != "html":
+            raise HTTPException(404, "HTMLのページではありません")
+
+        def refuse(message: str, status: int = 400):
+            return _render(request, conn, "page_view.html", {"page": page, "html": None,
+                                                              "error": message}, status=status)
+
+        if page["deleted_at"]:
+            return refuse("ゴミ箱にあるページは置き換えられません。先に元に戻してください。")
+        form = await read_import_form(request)
+        if form.error:
+            return refuse(form.error, form.status)
+        if form.paste or len(form.files) != 1:
+            return refuse("置き換えるHTMLファイルを1つ選んでください。")
+        up = form.files[0]
+        try:
+            if up.error:
+                raise importer.ImportError_(up.error)
+            name = importer.check_filename(up.name)
+            if importer.format_of_filename(name) != "html":
+                raise importer.ImportError_("HTMLファイル（.html、.htm）を選んでください。")
+            text = importer.decode_bytes(up.data)
+        except importer.ImportError_ as e:
+            return refuse(f"置き換えできませんでした：{e}")
+        try:
+            pages.replace_html_body(conn, page_id, version, text, pages.now_iso())
+        except pages.Conflict:
+            return _trash_conflict(request, conn, page_id)
+        return RedirectResponse(f"/pages/{page_id}", status_code=303)
+    finally:
+        conn.close()
+
+
+@router.post("/preview")
+def preview(request: Request, body: str = Form(""), seq: str = Form("")):
+    html = render_markdown(pages.normalize_text(body))
+    return HTMLResponse(html, headers={"X-Preview-Seq": seq[:20]})
+
+
+def _trash_conflict(request, conn, page_id):
+    latest = pages.get(conn, page_id)
+    return _render(request, conn, "conflict.html", {"page": latest, "own": None,
+                   "latest_html": render_markdown(latest["body"]) if latest["format"] == "markdown" else None,
+                   "kind": "trash"}, status=409)
+
+
+@router.post("/pages/{page_id}/trash")
+def trash(request: Request, page_id: int, version: int = Form(...), conn=Depends(get_conn)):
+    _page_or_404(conn, page_id)
+    try:
+        pages.set_trashed(conn, page_id, version, True)
+    except pages.Conflict:
+        return _trash_conflict(request, conn, page_id)
+    return RedirectResponse("/trash", status_code=303)
+
+
+@router.post("/pages/{page_id}/restore")
+def restore(request: Request, page_id: int, version: int = Form(...), conn=Depends(get_conn)):
+    _page_or_404(conn, page_id)
+    try:
+        pages.set_trashed(conn, page_id, version, False)
+    except pages.Conflict:
+        return _trash_conflict(request, conn, page_id)
+    return RedirectResponse(f"/pages/{page_id}", status_code=303)
+
+
+@router.get("/trash")
+def trash_list(request: Request, conn=Depends(get_conn)):
+    return _render(request, conn, "trash.html", {"trashed": pages.list_trashed(conn)})

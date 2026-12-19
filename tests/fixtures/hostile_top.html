@@ -1,0 +1,5 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>敵対的HTML（top.location）</title></head>
+<body>
+<script>window.__results = { ran: true }; try { top.location = "http://external.invalid/top"; } catch (e) { window.__topBlocked = true; }</script>
+</body></html>

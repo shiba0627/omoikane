@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Muse">
+<meta name="created" content="2026-12-01">
+<meta name="note-type" content="リサーチ">
+<link rel="icon" href="data:,">
+<title>対話型テスト資料</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body { font-family: sans-serif; margin: 0; padding: 12px; }
+.sec { min-height: 700px; border-top: 1px solid #ccc; }
+table { border-collapse: collapse; width: 100%; }
+td, th { border: 1px solid #aaa; padding: 4px; }
+.filters button[aria-pressed=true] { background: #1a5fd0; color: #fff; }
+</style>
+</head>
+<body>
+<nav class="topnav" aria-label="目次">
+  <a id="toc1" href="#s1">第1章</a>
+  <a id="toc2" href="#s2">第2章</a>
+  <a id="toc3" href="#s3">第3章</a>
+</nav>
+<section id="s1" class="sec">
+  <h1>第1章 比較表</h1>
+  <div class="filters">
+    <button type="button" data-filter="all" aria-pressed="true">すべて</button>
+    <button type="button" data-filter="os" aria-pressed="false">OS標準</button>
+    <button type="button" data-filter="jp" aria-pressed="false">国内製品</button>
+  </div>
+  <p id="filterNote"></p>
+  <table id="cmpTable"><tbody>
+    <tr data-cat="os"><td>OS A</td><td>標準</td></tr>
+    <tr data-cat="os"><td>OS B</td><td>標準</td></tr>
+    <tr data-cat="jp"><td>国内 1</td><td>製品</td></tr>
+    <tr data-cat="jp"><td>国内 2</td><td>製品</td></tr>
+    <tr data-cat="jp"><td>国内 3</td><td>製品</td></tr>
+    <tr data-cat="jp"><td>国内 4</td><td>製品</td></tr>
+  </tbody></table>
+</section>
+<section id="s2" class="sec">
+  <h1>第2章 開閉</h1>
+  <details id="more"><summary id="more-summary">確認できなかったこと</summary><p id="more-body">開いたときだけ見える文章です。</p></details>
+</section>
+<section id="s3" class="sec">
+  <h1>第3章 出典</h1>
+  <p><a id="ext" href="http://external.invalid/source">外部の出典</a> <a id="inpage" href="#s1">第1章へ戻る</a></p>
+  <p id="end">最後の段落です。</p>
+</section>
+<script>
+(function(){
+  var btns=document.querySelectorAll('.filters button');
+  var rows=document.querySelectorAll('#cmpTable tbody tr');
+  var note=document.getElementById('filterNote');
+  function apply(f){
+    var n=0;
+    rows.forEach(function(r){
+      var show=(f==='all'||r.getAttribute('data-cat')===f);
+      r.style.display=show?'':'none';
+      if(show)n++;
+    });
+    note.textContent='表示中：'+n+'件 ／ 全'+rows.length+'件';
+    btns.forEach(function(b){b.setAttribute('aria-pressed', b.getAttribute('data-filter')===f?'true':'false');});
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){apply(b.getAttribute('data-filter'));});});
+  apply('all');
+})();
+</script>
+</body>
+</html>

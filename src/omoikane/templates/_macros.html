@@ -1,0 +1,11 @@
+{# The first newline right after <textarea> is dropped by browsers; the literal newline
+   below is the one that gets dropped, so a body that starts with blank lines survives. #}
+{% macro textarea(name, value, attrs="") -%}
+<textarea name="{{ name }}" {{ attrs|safe }}>
+{{ value }}</textarea>
+{%- endmacro %}
+{% macro type_select(types, current) -%}
+<select name="type" id="f-type">
+  {% for t in types %}<option value="{{ t }}"{% if t == current %} selected{% endif %}>{{ t }}</option>{% endfor %}
+</select>
+{%- endmacro %}

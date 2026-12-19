@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}ゴミ箱 - Omoikane{% endblock %}
+{% block content %}
+  <h1>ゴミ箱</h1>
+  {% if trashed %}
+  <ul class="trash-list">
+    {% for p in trashed %}
+    <li>
+      <span>{{ p.title }}</span>
+      <span class="muted">{{ p.type }} ・ 削除 {{ p.deleted_at|localtime }}</span>
+      <form method="post" action="/pages/{{ p.id }}/restore" class="inline">
+        <input type="hidden" name="version" value="{{ p.version }}">
+        <button type="submit">元に戻す</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">ゴミ箱は空です。</p>
+  {% endif %}
+{% endblock %}

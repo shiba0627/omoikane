@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_macros.html" import textarea %}
+{% block title %}取り込み - Omoikane{% endblock %}
+{% block content %}
+  <h1>取り込み</h1>
+  {% if errors %}
+  <div class="notice" role="alert">
+    <p><strong>エラー：取り込めませんでした。</strong></p>
+    <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+    {% if paste %}<p>貼り付けた文章は、下に残しています。</p>{% endif %}
+  </div>
+  {% endif %}
+  <form method="post" action="/import" enctype="multipart/form-data" data-guard>
+    <h2>MarkdownまたはHTMLを貼り付ける</h2>
+    <label for="f-paste">貼り付け</label>
+    {{ textarea("paste", paste, 'id="f-paste" rows="14"') }}
+    <h2>ファイルを選ぶ</h2>
+    <p class="muted">.md、.markdown、.txt、.html、.htm（1ファイル5MBまで、20ファイルまで）。複数選べます。</p>
+    <input type="file" name="files" id="f-files" multiple>
+    <div class="actions"><button type="submit" class="primary">確認へ進む</button></div>
+  </form>
+{% endblock %}

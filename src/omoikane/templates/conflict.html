@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_macros.html" import textarea %}
+{% block title %}保存できませんでした - Omoikane{% endblock %}
+{% block content %}
+  <h1>保存できませんでした</h1>
+  {% if kind == "edit" %}
+  <p class="notice" role="alert">エラー：あなたが編集している間に、このページが別の場所で変更されました。自分の内容と最新の内容を比べて、どちらにするか選んでください。</p>
+  {% else %}
+  <p class="notice" role="alert">エラー：このページは別の場所で変更されたため、操作できませんでした。最新の内容を確認してください。</p>
+  {% endif %}
+  <div class="compare">
+    {% if own %}
+    <section data-unsaved>
+      <h2>あなたの編集内容（まだ保存されていません）</h2>
+      <p class="meta muted">タイトル：{{ own.title }} ・ 種類：{{ own.type }}{% if own.author %} ・ 作成者：{{ own.author }}{% endif %}</p>
+      {% if page.format == "markdown" %}{{ textarea("own_view", own.body, 'readonly rows="14" aria-label="あなたの編集内容"') }}{% endif %}
+    </section>
+    {% endif %}
+    <section>
+      <h2>最新の内容（版 {{ page.version }}）</h2>
+      <p class="meta muted">タイトル：{{ page.title }} ・ 種類：{{ page.type }}{% if page.author %} ・ 作成者：{{ page.author }}{% endif %}</p>
+      {% if latest_html is not none %}<div class="rendered boxed">{{ latest_html|safe }}</div>{% endif %}
+    </section>
+  </div>
+  {% if own %}
+  <div class="actions">
+    <form method="post" action="/pages/{{ page.id }}/edit/rebase" class="inline">
+      <input type="hidden" name="title" value="{{ own.title }}">
+      <input type="hidden" name="type" value="{{ own.type }}">
+      <input type="hidden" name="author" value="{{ own.author }}">
+      {{ textarea("body", own.body, "hidden") }}
+      <button type="submit">最新の内容をもとに直す</button>
+    </form>
+    <form method="post" action="/pages/{{ page.id }}/edit" class="inline">
+      <input type="hidden" name="version" value="{{ page.version }}">
+      <input type="hidden" name="title" value="{{ own.title }}">
+      <input type="hidden" name="type" value="{{ own.type }}">
+      <input type="hidden" name="author" value="{{ own.author }}">
+      {{ textarea("body", own.body, "hidden") }}
+      <button type="submit" class="primary">自分の内容で保存する</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="actions"><a class="button" href="/pages/{{ page.id }}">最新のページを開く</a></div>
+  {% endif %}
+{% endblock %}

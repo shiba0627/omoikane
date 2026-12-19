@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}データ - Omoikane{% endblock %}
+{% block content %}
+  <h1>データ</h1>
+  {% if error %}<div class="notice" role="alert"><strong>エラー：</strong>{{ error }}</div>{% endif %}
+  {% if made %}<p class="notice" role="status" id="made-notice">バックアップを作りました：{{ made }}</p>{% endif %}
+
+  <h2>バックアップ</h2>
+  <p>保存場所：<code>{{ backups_dir }}</code></p>
+  <form method="post" action="/data/backup">
+    <div class="actions"><button type="submit" class="primary">バックアップを作る</button></div>
+  </form>
+  <ul class="muted">
+    <li>バックアップには、ゴミ箱の中のページも含まれます。</li>
+    <li>バックアップには、ログイン状態とパスワードは含まれません。復元しても、パスワードは今のままです。復元すると、すべての端末のログインが切れるので、もう一度ログインしてください。</li>
+    <li>別の端末（MacBookなど）へは、上の保存場所のファイルを手でコピーしてください。</li>
+  </ul>
+  {% if items %}
+  <table class="data-table">
+    <thead><tr><th>日時</th><th>種類</th><th>ファイル名</th><th>大きさ</th></tr></thead>
+    <tbody>
+      {% for b in items %}
+      <tr><td>{{ b.when_text }}</td><td>{{ b.kind }}</td><td>{{ b.name }}</td><td>{{ b.size_text }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if more %}<p class="muted">ほかに{{ more }}件あります（保存場所で見られます）。</p>{% endif %}
+  {% else %}
+  <p class="muted">まだバックアップはありません。</p>
+  {% endif %}
+
+  <h3>復元するには</h3>
+  <p class="muted">復元は、アプリを止めてから（PowerShellで Ctrl+C）、次のコマンドで行います。アプリの起動中は復元できず、復元中はアプリを起動できません。復元の前に、いまのデータが「復元の前」のバックアップとして残ります。</p>
+  <pre>uv run omoikane restore "{{ backups_dir }}\（ファイル名）"</pre>
+
+  <h2>書き出し</h2>
+  <p>全ページを、元の形式（Markdownは.md、HTMLは.html）のZIPファイルにしてダウンロードします。<strong>ゴミ箱にあるページは含まれません。</strong></p>
+  <form method="post" action="/data/export" data-download>
+    <input type="hidden" name="dl_token" value="">
+    <div class="actions"><button type="submit" id="export-button" class="primary">全ページを書き出す（ZIP）</button></div>
+  </form>
+  <p id="export-status" class="muted" role="status" hidden></p>
+{% endblock %}
