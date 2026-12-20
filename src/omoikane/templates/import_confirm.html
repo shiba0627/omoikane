@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "_macros.html" import type_select %}
 {% block title %}取り込みの確認 - Omoikane{% endblock %}
 {% block content %}
   <div data-unsaved>
   <h1>取り込みの確認{% if draft.position and draft.position[1] > 1 %}（{{ draft.position[0] }} / {{ draft.position[1] }}）{% endif %}</h1>
   <p class="muted">まだ保存されていません。内容を確かめて「保存する」か「取り消す」を押してください。{% if draft.filename %}ファイル：{{ draft.filename }}{% endif %}</p>
+  {% if notice == "skipped_types" %}<p class="notice" role="status">前のページの保存で、削除された種類は付けませんでした。</p>{% endif %}
   {% if message %}<p class="notice" role="alert">{{ message }}</p>{% endif %}
   {% if draft.errors %}
   <div class="notice" role="alert">
@@ -28,11 +28,26 @@
     <div class="fields">
       <label for="f-title">タイトル</label>
       <input type="text" id="f-title" name="title" value="{{ form.title }}">
-      <label for="f-type">種類</label>
-      {{ type_select(types, form.type) }}
       <label for="f-author">作成者</label>
       <input type="text" id="f-author" name="author" value="{{ form.author }}">
     </div>
+    <fieldset class="kinds-edit" id="kinds">
+      <legend>種類（付けなくてもかまいません。付けないと「未分類」になります）</legend>
+      {% for k in all_types %}<label class="check"><input type="checkbox" name="type_id" value="{{ k.id }}"{% if k.id in form.type_ids %} checked{% endif %}> {{ k.name }}</label>{% else %}<span class="muted">登録された種類はありません。</span>{% endfor %}
+      {% if unregistered %}
+      <p>ファイルには、まだ登録されていない種類が書かれています。付けたいものだけ選んでください（選ばなければ付けず、登録もしません）。</p>
+      <ul class="plain">
+      {% for m in unregistered %}
+        <li>{% if m.problem %}<strong>{{ m.name }}</strong>：登録できません。{{ m.problem }}
+          {% else %}<label><input type="checkbox" name="register" value="{{ m.index }}"{% if m.index in form.register %} checked{% endif %}> 「{{ m.name }}」を種類として登録して付ける</label>{% endif %}</li>
+      {% endfor %}
+      </ul>
+      <p class="muted">選ばなかった種類や、登録できない種類の名前は、次のようになります。
+        {% if fmt == "html" %}この名前はアプリには保存されませんが、HTMLの原本の&lt;meta name="note-type"&gt;には残ります。
+        {% else %}この名前は保存されません。先頭の「---」で囲んだ部分（フロントマター）は本文に残らず、書き出すときは保存された情報から作り直すため、書き出したファイルにも現れません。{% endif %}</p>
+      {% endif %}
+      {% if existing %}<p class="muted">追記を選んだときは、種類は変わらず、種類の登録もしません。置き換えを選んだときは、ここで選んだ種類（なしを含む）に置き換わります。</p>{% endif %}
+    </fieldset>
     <p class="meta muted">作成日：{{ draft.created_at|localtime }}</p>
     {% if existing %}
     <fieldset class="notice">

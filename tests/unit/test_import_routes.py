@@ -29,8 +29,16 @@ def draft_id(r):
     return r.headers["location"].rsplit("/", 1)[1]
 
 
+SEED_IDS = {"リサーチ": 1, "Q&A": 2, "自炊": 3, "学習": 4}  # the kinds a new database starts with
+
+
 def save(client, did, **data):
+    """`type="自炊"` stands for the ticked kind (the form sends `type_id`s since 8-3)."""
     data.setdefault("mode", "new")
+    if "type" in data:
+        name = data.pop("type")
+        if name in SEED_IDS:
+            data["type_id"] = [SEED_IDS[name]]
     return client.post(f"/import/{did}", data=data, headers=ORIGIN, follow_redirects=False)
 
 
@@ -320,7 +328,7 @@ def test_t3_08_changed_page_gives_409(client, data_dir, mode, change):
     assert [tuple(x) for x in before] == [tuple(x) for x in after]
     assert drafts(data_dir) == 1  # still there: the user can choose again
     # the entered title / author / type survive the re-rendered screen
-    assert 'value="直した人"' in r.text and re.search(r'<option value="学習" selected', r.text)
+    assert 'value="直した人"' in r.text and re.search(r'name="type_id" value="4" checked', r.text)
 
 
 def test_409_screen_can_be_used_again(client, data_dir):
@@ -353,7 +361,7 @@ def test_changed_title_that_now_matches_asks_again(client, data_dir):
         r = save(client, did, mode=mode, title="既にある題", type="学習", author="私")
         assert r.status_code == 200 and "同じになりました" in r.text
         assert 'value="既にある題"' in r.text and 'value="私"' in r.text
-        assert re.search(r'<option value="学習" selected', r.text)
+        assert re.search(r'name="type_id" value="4" checked', r.text)
     assert len(rows(data_dir)) == 1 and drafts(data_dir) == 1
 
 
@@ -365,7 +373,9 @@ def test_missing_existing_for_append_is_conflict(client, data_dir):
 
 def test_bad_inputs(client, data_dir):
     did = draft_id(upload(client, paste="# 題"))
-    assert save(client, did, type="ゲーム").status_code == 400
+    assert save(client, did, register=[5]).status_code == 400  # no such kind name in the draft
+    assert drafts(data_dir) == 1
+    assert save(client, did, type_id=["x"]).status_code == 422
     assert save(client, did, mode="evil").status_code == 400
     assert client.get("/import/nonexistent").status_code == 404
     assert client.post("/import/nonexistent/cancel", headers=ORIGIN).status_code == 404

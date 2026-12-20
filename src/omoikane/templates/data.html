@@ -35,6 +35,7 @@
 
   <h2>書き出し</h2>
   <p>全ページを、元の形式（Markdownは.md、HTMLは.html）のZIPファイルにしてダウンロードします。<strong>ゴミ箱にあるページは含まれません。</strong></p>
+  <p class="muted">種類は、Markdownの先頭と manifest.json に書かれます。HTMLは元のまま書き出し、種類は manifest.json にだけ書かれます。</p>
   <form method="post" action="/data/export" data-download>
     <input type="hidden" name="dl_token" value="">
     <div class="actions"><button type="submit" id="export-button" class="primary">全ページを書き出す（ZIP）</button></div>

@@ -11,14 +11,12 @@ from html.parser import HTMLParser
 import secrets
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import Sequence
-
+from datetime import datetime, timedelta, timezone
 import yaml
 
 from . import pages
 from . import kinds
-from .db import SEED_TYPES
 from .render import first_heading
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -29,6 +27,8 @@ DRAFT_LIFETIME = timedelta(hours=24)
 MARKDOWN_EXT = (".md", ".markdown", ".txt")
 HTML_EXT = (".html", ".htm")
 FIELDS = ("title", "author", "created", "type")
+MAX_TYPE_NAMES = 30   # kind names read from one file
+MAX_TYPE_NAME_LEN = 200  # a longer name is cut (it is refused on the screen anyway: 20 at most)
 
 
 class ImportError_(Exception):
@@ -125,19 +125,46 @@ def _valid_iso(value: str) -> bool:
     return True
 
 
-def _known_type(type_: str, known: Sequence[str] | None, notes: list[str]) -> str:
-    """One kind, as before v1.1: a registered name, or 未分類 (with a note if the name is unknown)."""
-    if type_ != kinds.NO_TYPE and type_ not in (SEED_TYPES if known is None else known):
-        notes.append(f"種類「{type_}」は決められた種類にないため、「未分類」にしました。")
-        return kinds.NO_TYPE
-    return type_
+def split_type_names(value, notes: list[str] | None = None) -> list[str]:
+    """The kind names written in a file (SPEC2 5.1): a string split at , and ，, or a list of them.
+
+    Each name is trimmed; empty names and repeats (by name_key) are dropped; 未分類 means "no kind"
+    and is dropped too. Nothing here looks at the registered kinds: that is decided on the screen.
+    """
+    notes = notes if notes is not None else []
+    parts: list[str] = []
+    for item in value if isinstance(value, list) else [value]:
+        if not isinstance(item, str):
+            notes.append("「type」の中に、文字列ではない値があったため、無視しました。")
+            continue
+        parts += re.split("[,，]", item)
+    out: list[str] = []
+    seen = {kinds.name_key(kinds.NO_TYPE)}
+    for part in parts:
+        name = " ".join(part.split())[:MAX_TYPE_NAME_LEN]
+        key = kinds.name_key(name)
+        if not name or key in seen:
+            continue
+        seen.add(key)
+        if len(out) >= MAX_TYPE_NAMES:
+            notes.append(f"種類の名前が多いため、先頭の{MAX_TYPE_NAMES}個だけ読みました。")
+            break
+        out.append(name)
+    return out
 
 
-def parse_markdown(text: str, *, filename: str | None = None, now: str | None = None,
-                   known: Sequence[str] | None = None) -> dict:
+def draft_type_names(draft: dict) -> list[str]:
+    """The kind names of a draft. A draft stored before 8-3 has one `type` instead of `types`."""
+    if "types" in draft:
+        return list(draft["types"])
+    old = draft.get("type", kinds.NO_TYPE)
+    return [] if old == kinds.NO_TYPE else [old]
+
+
+def parse_markdown(text: str, *, filename: str | None = None, now: str | None = None) -> dict:
     """Interpret Markdown text (already decoded, LF, no BOM). Returns the draft payload.
 
-    `known`: the registered kinds (default: the four a new database starts with).
+    The kinds come back as names only (`types`); which of them are registered is looked at later.
     """
     now = now or pages.now_iso()
     notes: list[str] = []
@@ -145,6 +172,7 @@ def parse_markdown(text: str, *, filename: str | None = None, now: str | None = 
     front = ""
     title_source = text  # where a heading may be taken from
     meta: dict[str, str] = {}
+    type_names: list[str] = []
 
     split = _split_front_matter(text)
     if split:
@@ -162,6 +190,8 @@ def parse_markdown(text: str, *, filename: str | None = None, now: str | None = 
             for key, value in data.items():
                 if key not in FIELDS:
                     unsupported.append(str(key))
+                elif key == "type" and isinstance(value, (str, list)):
+                    type_names = split_type_names(value, notes)
                 elif isinstance(value, str):
                     if value.strip():
                         meta[key] = value.strip()
@@ -169,8 +199,6 @@ def parse_markdown(text: str, *, filename: str | None = None, now: str | None = 
                     notes.append(f"「{key}」の値が文字列ではないため、読み取れませんでした。")
             if unsupported:
                 notes.append("未対応の項目は保存されず、失われます：" + "、".join(unsupported))
-
-    type_ = _known_type(meta.get("type", kinds.NO_TYPE), known, notes)
 
     created = meta.get("created")
     if created is not None and not _valid_iso(created):
@@ -187,7 +215,7 @@ def parse_markdown(text: str, *, filename: str | None = None, now: str | None = 
     return {
         "title": title,
         "author": pages.normalize_line(meta.get("author", "")),
-        "type": type_,
+        "types": type_names,
         "created_at": created or now,
         "body": body,
         "format": "markdown",
@@ -241,8 +269,7 @@ class _HtmlInfo(HTMLParser):
             self._buf.append(data)
 
 
-def parse_html(text: str, *, filename: str | None = None, now: str | None = None,
-               known: Sequence[str] | None = None) -> dict:
+def parse_html(text: str, *, filename: str | None = None, now: str | None = None) -> dict:
     """Interpret HTML text (already decoded, LF, no BOM). The HTML itself is kept as it is."""
     now = now or pages.now_iso()
     notes: list[str] = []
@@ -250,7 +277,7 @@ def parse_html(text: str, *, filename: str | None = None, now: str | None = None
     info.feed(text)
     info.close()
 
-    type_ = _known_type(" ".join(info.meta.get("note-type", "").split()) or kinds.NO_TYPE, known, notes)
+    type_names = split_type_names(" ".join(info.meta.get("note-type", "").split()), notes)
     created = " ".join(info.meta.get("created", "").split()) or None
     if created is not None and not _valid_iso(created):
         notes.append(f"作成日「{created}」を日付として読めないため、取り込んだ日時にしました。")
@@ -264,7 +291,7 @@ def parse_html(text: str, *, filename: str | None = None, now: str | None = None
     return {
         "title": title,
         "author": pages.normalize_line(info.meta.get("author", "")),
-        "type": type_,
+        "types": type_names,
         "created_at": created or now,
         "body": text,
         "format": "html",
@@ -274,15 +301,14 @@ def parse_html(text: str, *, filename: str | None = None, now: str | None = None
     }
 
 
-def parse_text(text: str, fmt: str, *, filename: str | None = None,
-               known: Sequence[str] | None = None) -> dict:
-    return (parse_html if fmt == "html" else parse_markdown)(text, filename=filename, known=known)
+def parse_text(text: str, fmt: str, *, filename: str | None = None) -> dict:
+    return (parse_html if fmt == "html" else parse_markdown)(text, filename=filename)
 
 
-def reparse(draft: dict, fmt: str, known: Sequence[str] | None = None) -> dict:
+def reparse(draft: dict, fmt: str) -> dict:
     """The same text read as the other format. Position in a series and earlier errors are kept."""
     source = draft.get("front", "") + draft["body"]
-    new = parse_text(source, fmt, filename=draft.get("filename"), known=known)
+    new = parse_text(source, fmt, filename=draft.get("filename"))
     for key in ("errors", "next", "position"):
         if key in draft:
             new[key] = draft[key]
@@ -339,18 +365,22 @@ def purge_old_drafts(conn: sqlite3.Connection) -> None:
 class Saved:
     page_id: int
     next_draft: str | None
+    skipped: bool = False  # a kind that was chosen no longer exists, so it was not attached
 
 
 def save_draft(conn: sqlite3.Connection, draft_id: str, *, mode: str, title: str, author: str,
-               type_: str, existing_id: int | None, existing_version: int | None) -> Saved:
+               type_ids: Sequence[int] = (), register: Sequence[int] = (),
+               existing_id: int | None, existing_version: int | None) -> Saved:
     """Save the draft as a new page, append to, or replace the page with the same title.
 
+    `type_ids`: the registered kinds ticked on the screen. `register`: positions in the draft's
+    kind names that the person chose to register and attach. Appending changes no kind and
+    registers nothing. A kind deleted since the screen was drawn is not attached (`skipped`).
     Raises DraftGone, NeedsChoice, pages.Conflict (version differs), ValueError (bad input).
-    The draft is removed in the same transaction as the page write.
+    The draft, the new kinds and the page are written in one transaction.
     """
     if mode not in ("new", "append", "replace"):
         raise ValueError("mode")
-    type_ = pages.clean_type(conn, type_)
     try:
         # The first statement is the write that claims the draft, so a double submit cannot
         # create two pages. Any exception below rolls the claim back.
@@ -360,6 +390,10 @@ def save_draft(conn: sqlite3.Connection, draft_id: str, *, mode: str, title: str
             raise DraftGone(draft_id)
         draft = json.loads(row["payload"])
         fmt = draft.get("format", "markdown")
+        names = draft_type_names(draft)
+        register = list(dict.fromkeys(register))
+        if any(not 0 <= i < len(names) for i in register):
+            raise ValueError("register")
         title = pages.normalize_line(title) or draft["title"]
         author = pages.normalize_line(author)
         match = pages.find_by_title(conn, title)
@@ -371,9 +405,21 @@ def save_draft(conn: sqlite3.Connection, draft_id: str, *, mode: str, title: str
             if mode == "append" and (match["format"] != "markdown" or fmt != "markdown"):
                 raise ValueError("append needs Markdown on both sides")
         now = pages.now_iso()
+        skipped = False
+        ids: list[int] = []
+        if mode != "append":
+            existing = {r[0] for r in conn.execute("SELECT id FROM types")}
+            ids = [t for t in dict.fromkeys(type_ids) if t in existing]
+            skipped = len(ids) < len(set(type_ids))
+            for i in register:
+                try:
+                    ids.append(kinds.register(conn, names[i]))
+                except kinds.NameError_:
+                    raise ValueError("register") from None
+            ids = list(dict.fromkeys(ids))
         if mode == "new":
             page_id = pages.create(conn, title=title, body=draft["body"], author=author,
-                                   type_=type_, created_at=draft["created_at"], imported_at=now,
+                                   type_ids=ids, created_at=draft["created_at"], imported_at=now,
                                    format=fmt)
         elif mode == "append":
             page_id = match["id"]
@@ -381,8 +427,8 @@ def save_draft(conn: sqlite3.Connection, draft_id: str, *, mode: str, title: str
         else:
             page_id = match["id"]
             pages.replace_imported(conn, page_id, existing_version, body=draft["body"],
-                                   author=author, type_=type_, imported_at=now, format=fmt)
+                                   author=author, type_ids=ids, imported_at=now, format=fmt)
     except BaseException:
         conn.rollback()
         raise
-    return Saved(page_id, draft.get("next"))
+    return Saved(page_id, draft.get("next"), skipped)

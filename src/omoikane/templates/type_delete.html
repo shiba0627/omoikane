@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}種類の削除 - Omoikane{% endblock %}
+{% block content %}
+  <h1>種類を削除しますか</h1>
+  <p>「{{ kind.name }}」が付いたページは、ゴミ箱を含めて<strong>{{ count }}ページ</strong>あります。</p>
+  <p>削除すると、これらのページから「{{ kind.name }}」が外れます。ページ自体は消えません。ほかに種類がないページは「未分類」になります。</p>
+  <p class="muted">削除した種類は、ゴミ箱からページを元に戻しても戻りません。戻すにはバックアップから復元します。</p>
+  <form method="post" action="/types/{{ kind.id }}/delete" class="actions">
+    <button type="submit" class="primary">削除する</button>
+    <a href="/types">やめる</a>
+  </form>
+{% endblock %}

@@ -39,13 +39,14 @@ def title_of(path: Path) -> str:
     return " ".join((p.title or "").split())
 
 
-@pytest.fixture(params=["chromium", "webkit"])
+@pytest.fixture(scope="module", params=["chromium", "webkit"])
 def browser_name(request):
     return request.param
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def browser(pw, browser_name):
+    # Each test gets a fresh browser.new_context().
     b = getattr(pw, browser_name).launch()
     yield b
     b.close()
@@ -81,10 +82,12 @@ def test_real_sample_works_and_makes_no_external_request(live, make_page):
     assert n >= 9
     last_y = -1
     for i in (3, n - 1):  # "国内製品" and the last one
+        href = links.nth(i).get_attribute("href")
         links.nth(i).click()
-        page.wait_for_timeout(500)
+        frame.wait_for_function("([h, ly]) => location.hash === h && window.scrollY > 0 && window.scrollY !== ly",
+                                arg=[href, last_y])
         y = frame.evaluate("window.scrollY")
-        assert frame.evaluate("location.hash") == links.nth(i).get_attribute("href") and y > 0 and y != last_y
+        assert frame.evaluate("location.hash") == href and y > 0 and y != last_y
         last_y = y
     # filter: domestic products = 4
     fl.locator("button[data-filter=jp]").click()

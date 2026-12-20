@@ -84,7 +84,9 @@ textarea { font-family: ui-monospace, Consolas, monospace; line-height: 1.6; }
 .page-list .more { padding: 8px 0; }
 .sidebar .notice { margin: 8px 0; overflow-wrap: anywhere; }
 @media (max-width: 767px) {
-  .search input[type=search], .search-row select, .search-row button { min-height: 44px; }
+  .search input[type=search], .search-row button { min-height: 44px; }
+  .kind-filter .check { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+  .kind-filter input[type=checkbox] { width: 22px; height: 22px; }
   .page-list a { padding: 10px 0; }
   .sidebar .button, .page-list .more button { min-height: 44px; }
 }
@@ -128,3 +130,21 @@ pre { overflow-x: auto; background: var(--grey); padding: 12px; border-radius: 6
   .side-top .side-link { display: flex; align-items: center; justify-content: center; }
   .side-bottom .side-link { display: flex; align-items: center; }
 }
+
+/* kinds (8-2) */
+.kinds-edit { margin: 0.5rem 0 1rem; }
+.kinds-edit fieldset { border: 1px solid #d0d5dd; border-radius: 6px; padding: 0.5rem 0.75rem; }
+.kinds-edit .check { display: inline-block; margin: 0.25rem 1rem 0.25rem 0; }
+.type-add input[type=text], .type-list input[type=text] { font-size: 16px; }
+.type-list { list-style: none; padding: 0; }
+.type-list li { padding: 0.5rem 0; border-bottom: 1px solid #e5e7eb; }
+.type-list form.inline { display: inline; }
+
+.plain { list-style: none; padding: 0; }
+
+/* sidebar kind filter (8-4) */
+.kind-filter { border: 1px solid var(--line); border-radius: 6px; margin: 8px 0 0; padding: 6px 8px; min-width: 0; }
+.kind-filter legend { font-size: 13px; padding: 0 4px; }
+.kind-filter .check { display: inline-block; margin: 2px 10px 2px 0; }
+.kind-filter .count { color: #667085; font-size: 13px; }
+.kind-filter p { margin: 4px 0 0; }

@@ -43,10 +43,10 @@ def test_t4_01_order_type_and_format(c):
     add(c, "新しい", "x", n=3, fmt="html", type_="リサーチ")
     add(c, "中", "x", n=2, type_="自炊")
     assert titles(pages.search(c)) == ["新しい", "中", "古い"]
-    assert titles(pages.search(c, type_="自炊")) == ["中", "古い"]
+    assert titles(pages.search(c, types=("3",))) == ["中", "古い"]
     assert [r["format"] for r in pages.search(c).items] == ["html", "markdown", "markdown"]
     with pytest.raises(ValueError):
-        pages.search(c, type_="でたらめ")
+        pages.search(c, types=("でたらめ",))
 
 
 def test_list_shows_both_formats_and_type(client, c):
@@ -114,13 +114,13 @@ def test_t4_08_edit_replace_info_and_trash_are_reflected(client, c):
     pid = add(c, "題", "最初の語")
     assert titles(pages.search(c, "最初の語")) == ["題"]
     ver = lambda: c.execute("select version from pages where id=?", (pid,)).fetchone()[0]
-    pages.update(c, pid, ver(), title="題", body="次の語", author=None, type_="未分類")
+    pages.update(c, pid, ver(), title="題", body="次の語", author=None)
     assert pages.search(c, "最初の語").items == [] and titles(pages.search(c, "次の語")) == ["題"]
     hid = add(c, "H", "<p>旧本文</p>", fmt="html")
     hv = lambda: c.execute("select version from pages where id=?", (hid,)).fetchone()[0]
     pages.replace_html_body(c, hid, hv(), "<p>新本文</p>", pages.now_iso())
     assert pages.search(c, "旧本文").items == [] and titles(pages.search(c, "新本文")) == ["H"]
-    pages.update_info(c, hid, hv(), title="改題", author=None, type_="未分類")
+    pages.update_info(c, hid, hv(), title="改題", author=None)
     assert titles(pages.search(c, "改題")) == ["改題"]
     pages.set_trashed(c, hid, hv(), True)
     assert pages.search(c, "改題").items == [] and "改題" not in titles(pages.search(c))
@@ -162,7 +162,7 @@ def test_body_is_never_read_by_list_or_search(client, data_dir, monkeypatch):
         return conn
 
     monkeypatch.setattr(db, "connect", spying)
-    for url in ("/search", "/search?q=本文の語", "/search?q=本文の語&type=未分類",
+    for url in ("/search", "/search?q=本文の語", "/search?q=本文の語&type=none", "/search?q=本文の語&type=3&type=none&type=4",
                 "/search?after_updated=2999-01-01T00:00:00%2B00:00&after_id=99"):
         for h in ({}, {"hx-request": "true"}):
             assert client.get(url, headers=h).status_code == 200
@@ -175,15 +175,15 @@ def test_search_route_variants(client, data_dir):
     add(c, "味噌汁", "x", type_="自炊", n=1)
     add(c, "味噌の歴史", "x", type_="学習", n=2)
     c.close()
-    full = client.get("/search?q=味噌&type=自炊")
+    full = client.get("/search?q=味噌&type=3")
     assert full.status_code == 200 and "<html" in full.text and "味噌汁" in full.text
     assert "味噌の歴史" not in full.text
-    assert 'value="味噌"' in full.text and '<option value="自炊" selected>' in full.text
+    assert 'value="味噌"' in full.text and 'name="type" value="3" checked' in full.text
     assert 'class="sidebar open"' in full.text
     part = client.get("/search?q=味噌", headers={"hx-request": "true", "x-search-seq": "7"})
     assert "<html" not in part.text and part.headers["x-search-seq"] == "7"
     assert part.text.index("味噌の歴史") < part.text.index("味噌汁")
-    assert client.get("/search?type=でたらめ").status_code == 200  # unknown type = no filter
+    assert client.get("/search?type=でたらめ").status_code == 200  # not a kind = no filter
     assert client.get("/search?q=" + "あ" * 5000).status_code == 200
     assert client.get("/search?after_id=abc").status_code == 422
 
@@ -195,7 +195,7 @@ def test_zero_results_say_so_and_offer_to_clear(client, data_dir):
     r = client.get("/search?q=ない語", headers={"hx-request": "true"})
     assert "条件に合うページはありません" in r.text and "ない語" in r.text
     assert 'id="clear-search" href="/"' in r.text and "条件を消す" in r.text
-    r = client.get("/search?type=学習", headers={"hx-request": "true"})
+    r = client.get("/search?type=4", headers={"hx-request": "true"})
     assert "条件に合うページはありません" in r.text and "学習" in r.text
     empty = client.get("/search?q=a", headers={"hx-request": "true"})
     assert "条件を消す" in empty.text
@@ -222,7 +222,7 @@ def test_load_more_keeps_conditions_without_gaps_or_duplicates(client, data_dir)
         add(c, f"他{i}", "鍋", type_="学習", n=1000 + i)
     c.close()
     seen = []
-    url = "/search?q=鍋&type=自炊"
+    url = "/search?q=鍋&type=3"
     for _ in range(5):
         r = client.get(url, headers={"hx-request": "true"})
         seen += re.findall(r"鍋\d{3}", r.text.split("続きを読み込む")[0] if "続きを読み込む" in r.text else r.text)
@@ -230,7 +230,7 @@ def test_load_more_keeps_conditions_without_gaps_or_duplicates(client, data_dir)
         if not m:
             break
         url = m.group(1).replace("&amp;", "&")
-        assert "q=%E9%8D%8B" in url and "type=%E8%87%AA%E7%82%8A" in url  # conditions kept
+        assert "q=%E9%8D%8B" in url and "type=3" in url  # conditions kept
     assert len(seen) == 250 == len(set(seen))
     assert seen == sorted(seen, reverse=True)
     assert "他" not in "".join(seen)
@@ -242,7 +242,7 @@ def test_conditions_follow_to_other_pages(client, data_dir):
     add(c, "味噌B", "x", type_="自炊", n=2)
     add(c, "別物", "x", type_="学習", n=3)
     c.close()
-    html = client.get("/search?q=味噌&type=自炊").text
+    html = client.get("/search?q=味噌&type=3").text
     links = re.findall(r'href="(/pages/\d+[^"]*)"', html)
     assert links and all("q=%E5%91%B3%E5%99%8C" in l.replace("&amp;", "&") and "type=" in l for l in links)
     page = client.get(links[0].replace("&amp;", "&"))
@@ -251,8 +251,8 @@ def test_conditions_follow_to_other_pages(client, data_dir):
     opened = int(re.match(r"/pages/(\d+)", links[0]).group(1))
     assert f"/pages/{opened}/edit?q=" in page.text.replace("&amp;", "&")
     # also from the edit screen and the import screen
-    assert "味噌B" in client.get(f"/pages/{a}/edit?q=味噌&type=自炊").text
-    assert "別物" not in client.get("/import?q=味噌&type=自炊").text
+    assert "味噌B" in client.get(f"/pages/{a}/edit?q=味噌&type=3").text
+    assert "別物" not in client.get("/import?q=味噌&type=3").text
 
 
 def test_iframes_send_no_referrer(client, data_dir):

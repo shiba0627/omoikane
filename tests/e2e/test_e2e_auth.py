@@ -15,13 +15,14 @@ from conftest import ui_login
 from omoikane import auth, db, pages
 
 
-@pytest.fixture(params=["chromium", "webkit"])
+@pytest.fixture(scope="module", params=["chromium", "webkit"])
 def browser_name(request):
     return request.param
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def browser(pw, browser_name):
+    # Each test gets a fresh browser.new_context() (cookies, storage, routes, init scripts are isolated).
     b = getattr(pw, browser_name).launch()  # a launch failure is a failure, never a skip
     yield b
     b.close()
@@ -83,14 +84,14 @@ def test_login_logout_and_wrong_password(live, make_page):
 def test_search_asked_while_logged_out_comes_back_after_login(live, make_page):
     query = "味噌 \\ // % ' \" #"
     page, w = make_page(login=False)
-    page.goto(live.base + "/search?" + urlencode({"q": query, "type": "自炊"}))
+    page.goto(live.base + "/search?" + urlencode({"q": query, "type": "3"}))
     assert page.url.startswith(live.base + "/login")
     page.fill("#f-password", authhelp.TEST_PASSWORD)
     with page.expect_navigation():
         page.click("button.primary")
-    assert page.url == live.base + "/search?" + urlencode({"q": query, "type": "自炊"})
+    assert page.url == live.base + "/search?" + urlencode({"q": query, "type": "3"})
     assert page.input_value("#search-q") == query
-    assert page.input_value("#search-type") == "自炊"
+    assert page.is_checked("#kind-filter label:has-text('自炊') input")
 
 
 @pytest.mark.parametrize("target", ["//{ext}/x", "%2F%2F{ext}/x", "/%2F{ext}/x", "/\\{ext}/x", "https://{ext}/x",

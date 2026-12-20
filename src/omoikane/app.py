@@ -66,7 +66,9 @@ def apply_headers(request: Request, response: Response) -> Response:
 
 
 LOGIN_REQUIRED_PAGE = (
-    '<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>ログインが必要です</title></head>'
+    '<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>ログインが必要です</title>'
+    '<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">'
+    '<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"></head>'
     '<body><p>ログインが切れました。送信した内容は保存されていません。</p>'
     '<p><a href="/login" target="_blank" rel="noopener">ログイン画面を新しいタブで開く</a>'
     '（元の画面に戻って、もう一度送信してください）</p></body></html>'
@@ -200,11 +202,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
 
-    from .routes import auth as auth_routes, data as data_routes, imports, index, pages as pages_routes, raw
+    from .routes import auth as auth_routes, data as data_routes, imports, index, pages as pages_routes, raw, types as types_routes
 
     app.include_router(index.router)
     app.include_router(pages_routes.router)
     app.include_router(imports.router)
+    app.include_router(types_routes.router)
     app.include_router(raw.router)
     app.include_router(auth_routes.router)
     app.include_router(data_routes.router)

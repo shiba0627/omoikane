@@ -1,7 +1,7 @@
 {% if listing.items %}
 <ul class="page-list">{% include "_items.html" %}</ul>
-{% elif q or ftype %}
-<p class="notice" role="status">条件に合うページはありません。<br>{% if q %}検索語：{{ q }}{% endif %}{% if q and ftype %}　{% endif %}{% if ftype %}種類：{{ ftype }}{% endif %}</p>
+{% elif q or ftypes %}
+<p class="notice" role="status">条件に合うページはありません。<br>{% if q %}検索語：{{ q }}{% endif %}{% if q and ftypes %}　{% endif %}{% if ftypes %}種類：{{ fnames|join("、") }}{% endif %}</p>
 <p><a class="button" id="clear-search" href="/">条件を消す</a></p>
 {% else %}
 <p class="muted">ページはまだありません。</p>

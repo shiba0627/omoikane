@@ -9,6 +9,8 @@ from ..uploads import read_import_form
 
 router = APIRouter()
 
+NOTICES = frozenset({"skipped_types"})
+
 
 def _render(request: Request, conn, name: str, ctx: dict, status: int = 200):
     for k, v in sidebar_ctx(request, conn).items():
@@ -30,8 +32,10 @@ def _type(conn, value: str) -> str:
         raise HTTPException(400, "種類が正しくありません")
 
 
-def _own(conn, title: str, type_: str, author: str, body: str) -> dict:
-    return {"title": pages.normalize_line(title), "type": _type(conn, type_),
+def _own(title: str, author: str, body: str) -> dict:
+    # The kinds are not part of an edit: they are attached on the page itself (POST /pages/{id}/types),
+    # so saving a text can never drop kinds that someone attached meanwhile.
+    return {"title": pages.normalize_line(title),
             "author": pages.normalize_line(author), "body": pages.normalize_text(body)}
 
 
@@ -53,36 +57,37 @@ def new_submit(title: str = Form(""), type: str = Form("未分類"), author: str
 def view(request: Request, page_id: int, conn=Depends(get_conn)):
     page = _page_or_404(conn, page_id)
     html = render_markdown(page["body"]) if page["format"] == "markdown" else None
-    return _render(request, conn, "page_view.html", {"page": page, "html": html})
+    # Only a fixed word in the address picks a fixed sentence (the template); no free text travels.
+    notice = request.query_params.get("notice") if request.query_params.get("notice") in NOTICES else None
+    return _render(request, conn, "page_view.html", {
+        "page": page, "html": html, "notice": notice,
+        "all_types": kinds.with_counts(conn), "page_type_ids": kinds.page_type_ids(conn, page_id)})
 
 
 def _edit_ctx(conn, page, form, own=None):
     md = page["format"] == "markdown"
-    return {"page": page, "types": kinds.options(conn), "form": form, "version": page["version"],
+    return {"page": page, "form": form, "version": page["version"],
             "preview": render_markdown(form["body"]) if md else "", "own": own}
 
 
 @router.get("/pages/{page_id}/edit")
 def edit_form(request: Request, page_id: int, conn=Depends(get_conn)):
     page = _page_or_404(conn, page_id)
-    form = {"title": page["title"], "type": page["type"], "author": page["author"] or "",
-            "body": page["body"]}
+    form = {"title": page["title"], "author": page["author"] or "", "body": page["body"]}
     return _render(request, conn, "page_edit.html", _edit_ctx(conn, page, form))
 
 
 @router.post("/pages/{page_id}/edit")
 def edit_submit(request: Request, page_id: int, version: int = Form(...), title: str = Form(""),
-                type: str = Form("未分類"), author: str = Form(""), body: str = Form(""),
-                conn=Depends(get_conn)):
+                author: str = Form(""), body: str = Form(""), conn=Depends(get_conn)):
     page = _page_or_404(conn, page_id)
-    own = _own(conn, title, type, author, body)
+    own = _own(title, author, body)
     try:
         if page["format"] == "html":
-            pages.update_info(conn, page_id, version, title=own["title"], author=own["author"],
-                              type_=own["type"])
+            pages.update_info(conn, page_id, version, title=own["title"], author=own["author"])
         else:
             pages.update(conn, page_id, version, title=own["title"], body=own["body"],
-                         author=own["author"], type_=own["type"])
+                         author=own["author"])
     except pages.Conflict:
         latest = pages.get(conn, page_id)
         return _render(request, conn, "conflict.html", {
@@ -99,19 +104,18 @@ def edit_rebase_reload(page_id: int):
 
 
 @router.post("/pages/{page_id}/edit/rebase")
-def edit_rebase(request: Request, page_id: int, title: str = Form(""), type: str = Form("未分類"),
+def edit_rebase(request: Request, page_id: int, title: str = Form(""),
                 author: str = Form(""), body: str = Form(""), conn=Depends(get_conn)):
     """Reopen the editor on the latest content, keeping the caller's text for reference."""
     page = _page_or_404(conn, page_id)
-    own = _own(conn, title, type, author, body)
-    form = {"title": page["title"], "type": page["type"], "author": page["author"] or "",
-            "body": page["body"]}
+    own = _own(title, author, body)
+    form = {"title": page["title"], "author": page["author"] or "", "body": page["body"]}
     return _render(request, conn, "page_edit.html", _edit_ctx(conn, page, form, own))
 
 
 @router.post("/pages/{page_id}/replace")
 async def replace_file(request: Request, page_id: int, version: int):
-    """A new HTML file for an HTML page. Title, author and type stay."""
+    """A new HTML file for an HTML page. Title, author and kinds stay."""
     conn = db.connect(request.app.state.settings.db_path)
     try:
         page = _page_or_404(conn, page_id)

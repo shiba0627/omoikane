@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
   <title>{% block title %}Omoikane{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/vendor/htmx.min.js" defer></script>
@@ -31,18 +33,18 @@
       <form id="search-form" class="search" role="search" action="/search" method="get">
         <label class="visually-hidden" for="search-q">検索語</label>
         <input type="search" id="search-q" name="q" value="{{ q }}" placeholder="タイトルと本文を検索" autocomplete="off" maxlength="200">
-        <div class="search-row">
-          <label class="visually-hidden" for="search-type">種類</label>
-          <select id="search-type" name="type">
-            <option value="">すべての種類</option>
-            {% for t in types %}<option value="{{ t }}"{% if t == ftype %} selected{% endif %}>{{ t }}</option>{% endfor %}
-          </select>
-          <button type="submit">検索</button>
-        </div>
+        <fieldset class="kind-filter" id="kind-filter">
+          <legend>種類で絞り込む</legend>
+          {% for k in kind_filter %}<label class="check"><input type="checkbox" name="type" value="{{ k.id }}"{% if k.id|string in ftypes %} checked{% endif %}> {{ k.name }}<span class="count">（{{ k.pages }}）</span></label>{% endfor %}
+          <label class="check"><input type="checkbox" name="type" value="none"{% if "none" in ftypes %} checked{% endif %}> 未分類<span class="count">（{{ none_count }}）</span></label>
+          <p class="small muted">いずれかが付いたページを表示します。（ ）の数は、ゴミ箱のページを除いた数です。</p>
+        </fieldset>
+        <div class="search-row"><button type="submit">検索</button></div>
       </form>
       <p id="search-status" class="notice" role="status" hidden></p>
       <div id="list-area" class="side-list" aria-live="polite">{% include "_list.html" %}</div>
       <div class="side-bottom">
+        <a class="side-link" href="/types{{ sq }}"{% if cur == '/types' or cur.startswith('/types/') %} aria-current="page"{% endif %}>種類</a>
         <a class="side-link" href="/trash{{ sq }}"{% if cur == '/trash' %} aria-current="page"{% endif %}>ゴミ箱</a>
         <a class="side-link" href="/data{{ sq }}"{% if cur == '/data' %} aria-current="page"{% endif %}>データ</a>
         <form method="post" action="/logout" class="inline" data-no-session-check><button type="submit" class="side-link">ログアウト</button></form>

@@ -4,7 +4,7 @@
 {% block content %}
   <h1>{{ "編集：" ~ page.title if page else "新規ページ" }}</h1>
   {% set md = (not page) or page.format == "markdown" %}
-  {% if page and not md %}<p class="muted">HTMLページの本文は編集できません。タイトル、作成者、種類を変えられます。本文は、ページの「ファイルを置き換える」で入れ替えます。</p>{% endif %}
+  {% if page and not md %}<p class="muted">HTMLページの本文は編集できません。タイトルと作成者を変えられます（種類は、ページの画面で付け外しします）。本文は、ページの「ファイルを置き換える」で入れ替えます。</p>{% endif %}
   {% if own and md %}
   <section class="notice" data-unsaved>
     <h2>あなたの編集内容（まだ保存されていません）</h2>
@@ -18,8 +18,10 @@
     <div class="fields">
       <label for="f-title">タイトル</label>
       <input type="text" id="f-title" name="title" value="{{ form.title }}">
+      {% if not page %}
       <label for="f-type">種類</label>
       {{ type_select(types, form.type) }}
+      {% endif %}
       <label for="f-author">作成者</label>
       <input type="text" id="f-author" name="author" value="{{ form.author }}">
     </div>

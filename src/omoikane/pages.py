@@ -18,6 +18,10 @@ class NotFound(Exception):
     pass
 
 
+class InTrash(Exception):
+    """The page is in the trash; its kinds cannot be changed there."""
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -69,7 +73,7 @@ class Listing:
     items: list
     has_more: bool
     q: str = ""
-    type: str = ""
+    types: tuple = ()  # the kind filter: kind ids as text, and "none"
 
     @property
     def last(self):
@@ -86,16 +90,21 @@ def _like(term: str) -> str:
     return "%" + term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def search(conn: sqlite3.Connection, q: str = "", type_: str = "", *,
+def search(conn: sqlite3.Connection, q: str = "", types: tuple[str, ...] = (), *,
            after: tuple[str, int] | None = None, limit: int = PAGE_SIZE) -> Listing:
     """Live pages, newest update first. The body column is never read (only search_text is
     compared). `after` is the (updated_at, id) of the last row already shown."""
     where, args = ["deleted_at IS NULL"], []
-    if type_ == kinds.NO_TYPE:
-        where.append("NOT EXISTS (SELECT 1 FROM page_types pt WHERE pt.page_id = pages.id)")
-    elif type_:
-        where.append("EXISTS (SELECT 1 FROM page_types pt WHERE pt.page_id = pages.id AND pt.type_id = ?)")
-        args.append(kinds.resolve(conn, type_))
+    if types:  # any of them (OR); `none` means a page with no kind
+        ids = [int(t) for t in types if t != kinds.NONE]
+        any_of = []
+        if kinds.NONE in types:
+            any_of.append("NOT EXISTS (SELECT 1 FROM page_types pt WHERE pt.page_id = pages.id)")
+        if ids:
+            any_of.append("EXISTS (SELECT 1 FROM page_types pt WHERE pt.page_id = pages.id AND pt.type_id IN ("
+                          + ",".join("?" * len(ids)) + "))")
+            args += ids
+        where.append("(" + " OR ".join(any_of) + ")")
     for term in search_terms(q):
         where.append("search_text LIKE ? ESCAPE '\\'")
         args.append(_like(term))
@@ -105,7 +114,7 @@ def search(conn: sqlite3.Connection, q: str = "", type_: str = "", *,
     rows = conn.execute(
         f"SELECT id, title, format, {kinds.TYPE_SQL} AS type, updated_at FROM pages WHERE " + " AND ".join(where)
         + " ORDER BY updated_at DESC, id DESC LIMIT ?", (*args, limit + 1)).fetchall()
-    return Listing(rows[:limit], len(rows) > limit, q, type_)
+    return Listing(rows[:limit], len(rows) > limit, q, tuple(types))
 
 
 def list_recent(conn: sqlite3.Connection, limit: int = PAGE_SIZE) -> list[sqlite3.Row]:
@@ -126,8 +135,8 @@ def get(conn: sqlite3.Connection, page_id: int) -> sqlite3.Row:
     return row
 
 
-def create(conn, *, title: str, body: str, author: str | None, type_: str,
-           created_at: str | None = None, imported_at: str | None = None,
+def create(conn, *, title: str, body: str, author: str | None, type_: str | None = None,
+           type_ids: list[int] | None = None, created_at: str | None = None, imported_at: str | None = None,
            format: str = "markdown") -> int:
     if format not in ("markdown", "html"):
         raise ValueError("format")
@@ -135,7 +144,8 @@ def create(conn, *, title: str, body: str, author: str | None, type_: str,
     title = derive_title(title, body) if format == "markdown" else (normalize_line(title) or "無題")
     author = normalize_line(author or "") or None
     now = now_iso()
-    type_id = kinds.resolve(conn, type_)
+    if type_ids is None:
+        type_ids = [t] if (t := kinds.resolve(conn, type_ or kinds.NO_TYPE)) is not None else []
     with conn:
         cur = conn.execute(
             "INSERT INTO pages (title, format, body, search_text, author, version, "
@@ -143,8 +153,13 @@ def create(conn, *, title: str, body: str, author: str | None, type_: str,
             (title, format, body, search_text_for(title, body, format), author,
              created_at or now, now, imported_at),
         )
-        kinds.set_page_kind(conn, cur.lastrowid, type_id)
+        kinds.set_page_kinds(conn, cur.lastrowid, _existing(conn, type_ids))
     return cur.lastrowid
+
+
+def _existing(conn, type_ids: list[int]) -> list[int]:
+    have = {r[0] for r in conn.execute("SELECT id FROM types")}
+    return [t for t in dict.fromkeys(type_ids) if t in have]
 
 
 def find_by_title(conn, title: str) -> sqlite3.Row | None:
@@ -176,13 +191,15 @@ def append_body(conn, page_id: int, expected_version: int, added: str) -> None:
 
 
 def replace_imported(conn, page_id: int, expected_version: int, *, body: str,
-                     author: str | None, type_: str, imported_at: str,
+                     author: str | None, type_: str | None = None,
+                     type_ids: list[int] | None = None, imported_at: str,
                      format: str = "markdown") -> None:
     """Replace body, format, author, type and imported_at. Title and created_at stay."""
     row = get(conn, page_id)
     body = normalize_text(body)
     author = normalize_line(author or "") or None
-    type_id = kinds.resolve(conn, type_)
+    if type_ids is None:
+        type_ids = [t] if (t := kinds.resolve(conn, type_ or kinds.NO_TYPE)) is not None else []
     with conn:
         cur = conn.execute(
             "UPDATE pages SET body=?, format=?, search_text=?, author=?, "
@@ -192,7 +209,7 @@ def replace_imported(conn, page_id: int, expected_version: int, *, body: str,
              imported_at, now_iso(), page_id, expected_version),
         )
         _check(conn, cur, page_id)
-        kinds.set_page_kind(conn, page_id, type_id)
+        kinds.set_page_kinds(conn, page_id, _existing(conn, type_ids))
 
 
 def replace_html_body(conn, page_id: int, expected_version: int, body: str, imported_at: str) -> None:
@@ -209,13 +226,11 @@ def replace_html_body(conn, page_id: int, expected_version: int, body: str, impo
         _check(conn, cur, page_id)
 
 
-def update_info(conn, page_id: int, expected_version: int, *, title: str, author: str | None,
-                type_: str) -> None:
-    """Title, author and type of an HTML page. The body is not touched."""
+def update_info(conn, page_id: int, expected_version: int, *, title: str, author: str | None) -> None:
+    """Title and author of an HTML page. The body and the kinds are not touched."""
     title = normalize_line(title) or "無題"
     author = normalize_line(author or "") or None
     row = get(conn, page_id)
-    type_id = kinds.resolve(conn, type_)
     with conn:
         cur = conn.execute(
             "UPDATE pages SET title=?, search_text=?, author=?, updated_at=?, "
@@ -224,7 +239,6 @@ def update_info(conn, page_id: int, expected_version: int, *, title: str, author
              now_iso(), page_id, expected_version),
         )
         _check(conn, cur, page_id)
-        kinds.set_page_kind(conn, page_id, type_id)
 
 
 def _check(conn, cur, page_id: int) -> None:
@@ -234,11 +248,10 @@ def _check(conn, cur, page_id: int) -> None:
 
 
 def update(conn, page_id: int, expected_version: int, *, title: str, body: str,
-           author: str | None, type_: str) -> None:
+           author: str | None) -> None:
     body = normalize_text(body)
     title = derive_title(title, body)
     author = normalize_line(author or "") or None
-    type_id = kinds.resolve(conn, type_)
     with conn:
         cur = conn.execute(
             "UPDATE pages SET title=?, body=?, search_text=?, author=?, "
@@ -248,7 +261,6 @@ def update(conn, page_id: int, expected_version: int, *, title: str, body: str,
              now_iso(), page_id, expected_version),
         )
         _check(conn, cur, page_id)
-        kinds.set_page_kind(conn, page_id, type_id)
 
 
 def set_trashed(conn, page_id: int, expected_version: int, trashed: bool) -> None:
@@ -259,3 +271,26 @@ def set_trashed(conn, page_id: int, expected_version: int, trashed: bool) -> Non
             (now_iso() if trashed else None, page_id, expected_version),
         )
         _check(conn, cur, page_id)
+
+
+def set_types(conn, page_id: int, expected_version: int, type_ids: list[int]) -> list[int]:
+    """Give the page exactly these kinds (none: 未分類). Counts as a save: version + 1, updated_at.
+
+    Ids of kinds that no longer exist are not attached; they are returned so the caller can say so.
+    The body, the search text and an HTML original are not touched. A page in the trash is refused
+    (InTrash) and nothing changes."""
+    with conn:
+        existing = {r[0] for r in conn.execute("SELECT id FROM types")}
+        wanted = [t for t in dict.fromkeys(type_ids) if t in existing]
+        skipped = [t for t in dict.fromkeys(type_ids) if t not in existing]
+        cur = conn.execute(
+            "UPDATE pages SET updated_at=?, version = version + 1 "
+            "WHERE id = ? AND version = ? AND deleted_at IS NULL",
+            (now_iso(), page_id, expected_version))
+        if cur.rowcount == 0:
+            row = get(conn, page_id)  # NotFound if there is no such page
+            if row["deleted_at"]:
+                raise InTrash(page_id)
+            raise Conflict(page_id)
+        kinds.set_page_kinds(conn, page_id, wanted)
+    return skipped

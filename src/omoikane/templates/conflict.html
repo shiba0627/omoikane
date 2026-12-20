@@ -5,6 +5,8 @@
   <h1>保存できませんでした</h1>
   {% if kind == "edit" %}
   <p class="notice" role="alert">エラー：あなたが編集している間に、このページが別の場所で変更されました。自分の内容と最新の内容を比べて、どちらにするか選んでください。</p>
+  {% elif kind == "types" %}
+  <p class="notice" role="alert">エラー：このページは別の場所で変更されたため、種類を付け外しできませんでした。最新の内容を確認して、もう一度操作してください。</p>
   {% else %}
   <p class="notice" role="alert">エラー：このページは別の場所で変更されたため、操作できませんでした。最新の内容を確認してください。</p>
   {% endif %}
@@ -12,7 +14,7 @@
     {% if own %}
     <section data-unsaved>
       <h2>あなたの編集内容（まだ保存されていません）</h2>
-      <p class="meta muted">タイトル：{{ own.title }} ・ 種類：{{ own.type }}{% if own.author %} ・ 作成者：{{ own.author }}{% endif %}</p>
+      <p class="meta muted">タイトル：{{ own.title }}{% if own.author %} ・ 作成者：{{ own.author }}{% endif %}</p>
       {% if page.format == "markdown" %}{{ textarea("own_view", own.body, 'readonly rows="14" aria-label="あなたの編集内容"') }}{% endif %}
     </section>
     {% endif %}
@@ -26,7 +28,6 @@
   <div class="actions">
     <form method="post" action="/pages/{{ page.id }}/edit/rebase" class="inline">
       <input type="hidden" name="title" value="{{ own.title }}">
-      <input type="hidden" name="type" value="{{ own.type }}">
       <input type="hidden" name="author" value="{{ own.author }}">
       {{ textarea("body", own.body, "hidden") }}
       <button type="submit">最新の内容をもとに直す</button>
@@ -34,7 +35,6 @@
     <form method="post" action="/pages/{{ page.id }}/edit" class="inline">
       <input type="hidden" name="version" value="{{ page.version }}">
       <input type="hidden" name="title" value="{{ own.title }}">
-      <input type="hidden" name="type" value="{{ own.type }}">
       <input type="hidden" name="author" value="{{ own.author }}">
       {{ textarea("body", own.body, "hidden") }}
       <button type="submit" class="primary">自分の内容で保存する</button>

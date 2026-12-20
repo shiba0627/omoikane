@@ -27,13 +27,14 @@ SPEC_CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-i
 BROWSERS = ["chromium", "webkit"]
 
 
-@pytest.fixture(params=BROWSERS)
+@pytest.fixture(scope="module", params=BROWSERS)
 def browser_name(request):
     return request.param
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def browser(pw, browser_name):
+    # Each test gets a fresh browser.new_context() (cookies, storage, routes, init scripts are isolated).
     args = ["--disable-features=LocalNetworkAccessChecks"] if browser_name == "chromium" else []
     b = getattr(pw, browser_name).launch(args=args)  # a launch failure is a test failure, never a skip
     yield b
@@ -90,7 +91,7 @@ def test_t3_10_interactive_page_works(live, make_page, ext):
     # table of contents
     assert frame.evaluate("window.scrollY") == 0
     fl.locator("#toc2").click()
-    page.wait_for_timeout(300)
+    frame.wait_for_function("() => location.hash === '#s2' && window.scrollY > 300")
     assert frame.evaluate("location.hash") == "#s2" and frame.evaluate("window.scrollY") > 300
     # filter: 4 domestic products
     fl.locator("button[data-filter=jp]").click()
@@ -249,7 +250,7 @@ def test_t3_16_links(live, make_page, ext):
     fl = page.frame_locator("iframe.html-frame")
     # in-page link: same place, no new tab
     fl.locator("#toc3").click()
-    page.wait_for_timeout(300)
+    html_frame(page).wait_for_function("() => location.hash === '#s3'")
     assert len(page.context.pages) == 1 and html_frame(page).evaluate("location.hash") == "#s3"
     # external link: new tab, and only because it was clicked
     assert ext.hits == []
@@ -319,7 +320,7 @@ def test_t3_19_narrow_screen_scrolls_to_the_end(live, make_page, ext):
     assert box["width"] <= 390 and box["height"] >= 360
     assert frame.evaluate("document.documentElement.scrollHeight") > box["height"]
     frame.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
-    page.wait_for_timeout(300)
+    expect(page.frame_locator("iframe.html-frame").locator("#end")).to_be_in_viewport()
     last = page.frame_locator("iframe.html-frame").locator("#end").bounding_box()
     assert last is not None and last["y"] + last["height"] <= box["height"] + 2
     assert frame.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")

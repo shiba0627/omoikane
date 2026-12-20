@@ -12,13 +12,14 @@ HTML = ("<!doctype html><html><head><title>R</title></head><body><p id=r>?</p>"
         "'[' + location.href + ']'</script></body></html>")
 
 
-@pytest.fixture(params=BROWSERS)
+@pytest.fixture(scope="module", params=BROWSERS)
 def browser_name(request):
     return request.param
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def browser(pw, browser_name):
+    # Each test gets a fresh browser.new_context().
     b = getattr(pw, browser_name).launch()
     yield b
     b.close()
@@ -38,7 +39,7 @@ def seed_html(live):
 def test_html_page_cannot_read_search_words_from_the_referrer(live, make_page):
     pid = seed_html(live)
     page, w = make_page()
-    page.goto(f"{live.base}/pages/{pid}?q={SECRET}&type=未分類")
+    page.goto(f"{live.base}/pages/{pid}?q={SECRET}&type=none")
     assert quote(SECRET) in page.url
     fl = page.frame_locator("iframe.html-frame")
     fl.locator("#r").wait_for()

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}種類 - Omoikane{% endblock %}
+{% block content %}
+  <h1>種類</h1>
+  <p class="muted">各種類のページ数は、<strong>ゴミ箱のページを含む数</strong>です（サイドバーの数はゴミ箱を除きます）。種類を削除しても、ページは消えません。</p>
+  {% if error and error_id is none %}<p class="notice" role="alert">エラー：{{ error }}</p>{% endif %}
+  <form method="post" action="/types" class="type-add">
+    <label for="new-type">新しい種類</label>
+    <input type="text" id="new-type" name="name" value="{{ value if error_id is none else '' }}" maxlength="200" autocomplete="off">
+    <button type="submit" class="primary">追加</button>
+    <p class="muted small">{{ max_name }}文字まで。カンマ（,）と改行は使えません。「未分類」は使えません。</p>
+  </form>
+  <ul class="type-list">
+  {% for k in kinds %}
+    <li>
+      <form method="post" action="/types/{{ k.id }}/rename" class="inline">
+        <label class="visually-hidden" for="rn-{{ k.id }}">{{ k.name }}の名前</label>
+        <input type="text" id="rn-{{ k.id }}" name="name" value="{{ value if error_id == k.id else k.name }}" maxlength="200" autocomplete="off">
+        <button type="submit">名前を変える</button>
+      </form>
+      <span class="small muted">{{ k.pages }}ページ（ゴミ箱を含む）</span>
+      <a href="/types/{{ k.id }}/delete">削除</a>
+      {% if error and error_id == k.id %}<p class="notice" role="alert">エラー：{{ error }}</p>{% endif %}
+    </li>
+  {% else %}
+    <li class="muted">種類はまだありません。</li>
+  {% endfor %}
+  </ul>
+{% endblock %}

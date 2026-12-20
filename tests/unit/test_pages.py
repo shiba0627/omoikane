@@ -24,9 +24,9 @@ def test_t2_01_lifecycle_versions(conn):
     pid = _mk(conn)
     p = pages.get(conn, pid)
     assert (p["version"], p["format"], p["body"], p["author"], p["type"]) == (1, "markdown", "本文", "Muse", "自炊")
-    pages.update(conn, pid, 1, title="題2", body="本文2", author=None, type_="学習")
+    pages.update(conn, pid, 1, title="題2", body="本文2", author=None)
     p = pages.get(conn, pid)
-    assert (p["version"], p["title"], p["body"], p["author"], p["type"]) == (2, "題2", "本文2", None, "学習")
+    assert (p["version"], p["title"], p["body"], p["author"], p["type"]) == (2, "題2", "本文2", None, "自炊")
     pages.set_trashed(conn, pid, 2, True)
     p = pages.get(conn, pid)
     assert p["version"] == 3 and p["deleted_at"]
@@ -45,9 +45,9 @@ def test_trash_keeps_updated_at(conn):
 
 def test_stale_version_conflicts_and_changes_nothing(conn):
     pid = _mk(conn)
-    pages.update(conn, pid, 1, title="a", body="A", author=None, type_="自炊")
+    pages.update(conn, pid, 1, title="a", body="A", author=None)
     with pytest.raises(pages.Conflict):
-        pages.update(conn, pid, 1, title="b", body="B", author=None, type_="自炊")
+        pages.update(conn, pid, 1, title="b", body="B", author=None)
     with pytest.raises(pages.Conflict):
         pages.set_trashed(conn, pid, 1, True)
     p = pages.get(conn, pid)
@@ -58,7 +58,7 @@ def test_not_found(conn):
     with pytest.raises(pages.NotFound):
         pages.get(conn, 99)
     with pytest.raises(pages.NotFound):
-        pages.update(conn, 99, 1, title="x", body="x", author=None, type_="自炊")
+        pages.update(conn, 99, 1, title="x", body="x", author=None)
 
 
 def test_newlines_normalized_and_title_derived(conn):
@@ -71,7 +71,7 @@ def test_newlines_normalized_and_title_derived(conn):
 def test_search_text_rebuilt_on_save(conn):
     pid = _mk(conn, title="ＰＣ", body="ABC")
     assert pages.get(conn, pid)["search_text"] == "pc\nabc"
-    pages.update(conn, pid, 1, title="新", body="Ｘ", author=None, type_="自炊")
+    pages.update(conn, pid, 1, title="新", body="Ｘ", author=None)
     assert pages.get(conn, pid)["search_text"] == "新\nx"
 
 

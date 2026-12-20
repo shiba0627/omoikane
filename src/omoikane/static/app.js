@@ -210,7 +210,7 @@
   var sform = document.getElementById("search-form");
   if (sform && window.htmx) {
     var sq = document.getElementById("search-q");
-    var stype = document.getElementById("search-type");
+    var kchecks = sform.querySelectorAll("input[name=type]");
     var sstatus = document.getElementById("search-status");
     var composing = false, timer = null, sseq = 0;
     // The requests are sent from here (htmx.ajax), so the form itself carries no hx- attributes.
@@ -224,14 +224,14 @@
     sq.addEventListener("compositionstart", function () { composing = true; clearTimeout(timer); });
     sq.addEventListener("compositionend", function () { composing = false; later(); });
     sq.addEventListener("input", function (e) { if (!composing && !e.isComposing) later(); });
-    stype.addEventListener("change", fire);
+    for (var ki = 0; ki < kchecks.length; ki++) kchecks[ki].addEventListener("change", fire);
     sform.addEventListener("submit", function (e) { e.preventDefault(); fire(); });
     document.getElementById("sidebar").addEventListener("click", function (e) {
       var a = e.target.closest ? e.target.closest("#clear-search") : null;
       if (!a) return;
       e.preventDefault();
       sq.value = "";
-      stype.value = "";
+      for (var kj = 0; kj < kchecks.length; kj++) kchecks[kj].checked = false;
       composing = false;
       clearTimeout(timer);
       fire();

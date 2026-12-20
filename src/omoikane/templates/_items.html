@@ -1,2 +1,2 @@
 {% for p in listing.items %}<li><a href="/pages/{{ p.id }}{{ sq }}"{% if cur == "/pages/" ~ p.id or cur.startswith("/pages/" ~ p.id ~ "/") %} aria-current="page"{% endif %}>{{ p.title }}</a> <span class="tag">{{ "HTML" if p.format == "html" else "Markdown" }}</span> <span class="small muted">{{ p.type }}</span></li>{% endfor %}
-{% if listing.has_more %}<li class="more"><button type="button" hx-get="/search?{{ {'q': q, 'type': ftype, 'after_updated': listing.last.updated_at, 'after_id': listing.last.id}|urlencode }}" hx-target="closest li" hx-swap="outerHTML">続きを読み込む</button></li>{% endif %}
+{% if listing.has_more %}<li class="more"><button type="button" hx-get="{{ more_url }}" hx-target="closest li" hx-swap="outerHTML">続きを読み込む</button></li>{% endif %}

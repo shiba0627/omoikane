@@ -32,7 +32,7 @@ from typing import Callable
 
 import yaml
 
-from . import db, kinds
+from . import db
 
 LOCK_NAME = "omoikane.lock"
 JOURNAL_NAME = "restore.journal"
@@ -48,6 +48,19 @@ KINDS_VERSION = 3  # the first version with `types` and `page_types`
 
 def page_columns_for(version: int) -> set[str]:
     return PAGE_COLUMNS if version >= KINDS_VERSION else PAGE_COLUMNS_V1
+
+
+def kinds_problem(c: sqlite3.Connection, version: int) -> str | None:
+    """Why the kinds of a database (version 3 or newer) are not usable, or None. Older versions
+    have no kind tables yet (the migration makes them), so they are not asked."""
+    if version < KINDS_VERSION:
+        return None
+    have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"types", "page_types"} <= have:
+        return "種類の表（types、page_types）がありません。"
+    if c.execute("PRAGMA foreign_key_check").fetchall():
+        return "ページと種類の結び付きに、存在しないページや種類を指すものがあります。"
+    return None
 
 
 class BackupError(Exception):
@@ -320,12 +333,13 @@ def verify_db(path: Path, version: int) -> None:
             ok = c.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
             v = c.execute("PRAGMA user_version").fetchone()[0]
             cols = {r[1] for r in c.execute("PRAGMA table_info(pages)")}
+            problem = kinds_problem(c, v)
         finally:
             c.close()
     except sqlite3.Error as e:
         raise RestoreFailed(f"データベースを確認できませんでした（{e}）") from e
-    if not ok or v != version or cols != page_columns_for(v):
-        raise RestoreFailed("データベースの検査に合格しませんでした。")
+    if not ok or v != version or cols != page_columns_for(v) or problem:
+        raise RestoreFailed("データベースの検査に合格しませんでした。" + (problem or ""))
 
 
 def _prepare_work(work: Path, source: Path) -> dict:
@@ -353,6 +367,9 @@ def _prepare_work(work: Path, source: Path) -> dict:
                     "このデータは", "このバックアップは") + "復元はしていません。")
             if version < target:
                 db.migrate(c, version)
+            problem = kinds_problem(c, len(db.MIGRATIONS))  # after the migration: every version is checked
+            if problem:
+                raise RestoreRefused("バックアップの種類のデータが正しくありません。" + problem)
             if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone():
                 c.execute("DELETE FROM sessions")
             c.commit()
@@ -621,19 +638,30 @@ def unique_path(folder: str, title: str, ext: str, page_id: int, used: set[str])
         k += 1
 
 
-def markdown_bytes(row) -> bytes:
+def _dump(value, flow: bool) -> str:
+    return yaml.safe_dump(value, allow_unicode=True, default_flow_style=flow, width=10**6).rstrip("\n")
+
+
+def markdown_bytes(row, names: list[str]) -> bytes:
+    """`names`: the page's kinds in list order. None: no `type` line; one: `type: 自炊`;
+    several: `type: [自炊, 学習]` (one line). Quoted by YAML where a name needs it."""
     meta = {"title": row["title"]}
     if row["author"]:
         meta["author"] = row["author"]
     meta["created"] = row["created_at"]
-    meta["type"] = row["type"]
     front = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, default_flow_style=False, width=10**6)
+    if len(names) == 1:
+        front += "type: " + _dump(names[0], False) + "\n"
+    elif names:
+        front += "type: " + _dump(list(names), True) + "\n"
     # the body follows the closing --- directly: the importer takes everything after it as the body
     return ("---\n" + front + "---\n" + row["body"]).encode("utf-8")
 
 
 def _page_bytes(row) -> bytes:
-    return markdown_bytes(row) if row["format"] == "markdown" else row["body"].encode("utf-8")
+    """`row` is a dict with the page's columns and `types` (its kind names)."""
+    # An HTML page is written as it was imported; its kinds are only in manifest.json.
+    return markdown_bytes(row, row["types"]) if row["format"] == "markdown" else row["body"].encode("utf-8")
 
 
 def export_zip(settings):
@@ -647,8 +675,13 @@ def export_zip(settings):
         try:
             conn.execute("BEGIN")  # one snapshot of the whole database
             rows = conn.execute(
-                f"SELECT id, title, format, body, author, {kinds.TYPE_SQL} AS type, version, created_at, "
-                "updated_at, imported_at FROM pages WHERE deleted_at IS NULL ORDER BY id")
+                "SELECT id, title, format, body, author, version, created_at, "
+                "updated_at, imported_at FROM pages WHERE deleted_at IS NULL ORDER BY id").fetchall()
+            # the real names, in list order (not the 、-joined display text: a name may contain 、)
+            names_of: dict[int, list[str]] = {}
+            for r in conn.execute("SELECT pt.page_id, t.name FROM page_types pt JOIN types t ON t.id = pt.type_id "
+                                  "ORDER BY pt.page_id, t.position, t.id"):
+                names_of.setdefault(r[0], []).append(r[1])
             used: set[str] = set()
             entries = []
             with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
@@ -656,12 +689,12 @@ def export_zip(settings):
                     ext = ".md" if row["format"] == "markdown" else ".html"
                     path = unique_path("markdown" if row["format"] == "markdown" else "html",
                                        row["title"], ext, row["id"], used)
-                    z.writestr(path, _page_bytes(row))
+                    z.writestr(path, _page_bytes({**dict(row), "types": names_of.get(row["id"], [])}))
                     entries.append({"id": row["id"], "path": path, "title": row["title"],
-                                    "format": row["format"], "author": row["author"], "type": row["type"],
+                                    "format": row["format"], "author": row["author"], "types": names_of.get(row["id"], []),
                                     "version": row["version"], "created_at": row["created_at"],
                                     "updated_at": row["updated_at"], "imported_at": row["imported_at"]})
-                manifest = {"app": "Omoikane", "format": 1,
+                manifest = {"app": "Omoikane", "format": 2,
                             "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
                             "page_count": len(entries), "pages": entries}
                 z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))

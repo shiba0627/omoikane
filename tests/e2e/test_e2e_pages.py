@@ -263,8 +263,12 @@ def test_preview_ignores_out_of_order_responses_typing(live, make_page):
             route.continue_()
 
     page.route("**/preview", handler)
-    page.fill("#f-body", "FIRST 古い内容")
-    page.wait_for_timeout(700)
+    with page.expect_request(lambda r: "/preview" in r.url and "FIRST" in (r.post_data or "")):
+        page.fill("#f-body", "FIRST 古い内容")
+    for _ in range(500):
+        if held:
+            break
+        page.wait_for_timeout(10)
     assert len(held) == 1
     page.fill("#f-body", "SECOND 新しい内容")
     expect(page.locator("#preview")).to_contain_text("SECOND")
@@ -291,8 +295,12 @@ def test_preview_seq_guard_without_hx_sync(live, make_page):
             route.continue_()
 
     page.route("**/preview", handler)
-    page.evaluate("() => { htmx.ajax('POST', '/preview', {source: '#f-title', target: '#preview', swap: 'innerHTML', values: {body: 'FIRST'}}); }")
-    page.wait_for_timeout(500)
+    with page.expect_request(lambda r: "/preview" in r.url and "FIRST" in (r.post_data or "")):
+        page.evaluate("() => { htmx.ajax('POST', '/preview', {source: '#f-title', target: '#preview', swap: 'innerHTML', values: {body: 'FIRST'}}); }")
+    for _ in range(500):
+        if held:
+            break
+        page.wait_for_timeout(10)
     assert len(held) == 1
     page.evaluate("() => { htmx.ajax('POST', '/preview', {source: '#f-type', target: '#preview', swap: 'innerHTML', values: {body: 'SECOND'}}); }")
     expect(page.locator("#preview")).to_contain_text("SECOND")

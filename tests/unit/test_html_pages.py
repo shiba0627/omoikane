@@ -34,6 +34,8 @@ def did(r):
 def import_html(client, text, name="a.html", **form):
     d = did(upload(client, name, text))
     form.setdefault("mode", "new")
+    if "type" in form:  # a kind by name: the form sends the ids of the kinds a new database starts with
+        form["type_id"] = [{"リサーチ": 1, "Q&A": 2, "自炊": 3, "学習": 4}[form.pop("type")]]
     r = client.post(f"/import/{d}", data=form, headers=ORIGIN, follow_redirects=False)
     assert r.status_code == 303, r.text
     return int(r.headers["location"].rsplit("/", 1)[1])
@@ -53,7 +55,7 @@ def rows(data_dir):
 def test_html_info_from_the_interactive_fixture():
     text = (FIX / "interactive.html").read_text(encoding="utf-8")
     d = importer.parse_html(text)
-    assert (d["title"], d["author"], d["type"], d["created_at"]) == ("対話型テスト資料", "Muse", "リサーチ", "2026-12-01")
+    assert (d["title"], d["author"], d["types"], d["created_at"]) == ("対話型テスト資料", "Muse", ["リサーチ"], "2026-12-01")
     assert d["format"] == "html" and d["body"] == text and d["notes"] == []
 
 
@@ -67,9 +69,10 @@ def test_html_title_falls_back_to_h1_then_filename_then_untitled():
 
 def test_html_defaults_and_notes():
     d = importer.parse_html("<title>t</title>", now="2026-01-02T03:04:05+00:00")
-    assert (d["author"], d["type"], d["created_at"]) == ("", "未分類", "2026-01-02T03:04:05+00:00")
+    assert (d["author"], d["types"], d["created_at"]) == ("", [], "2026-01-02T03:04:05+00:00")
     d = importer.parse_html('<meta name="note-type" content="謎"><meta name="created" content="昨日"><title>t</title>')
-    assert d["type"] == "未分類" and len(d["notes"]) == 2
+    # the unknown kind name is kept for the confirmation screen (8-3); only the date is noted
+    assert d["types"] == ["謎"] and len(d["notes"]) == 1
 
 
 def test_paste_detection_and_files_by_extension(client, data_dir):
@@ -344,8 +347,15 @@ def test_html_info_edit_keeps_the_body(client, data_dir):
                     data={"version": "1", "title": "新題", "author": "私", "type": "Q&A", "body": "改ざん"})
     assert r.status_code == 303
     row = rows(data_dir)[0]
+    # An edit does not touch the kinds (8-2): a stray `type` field is ignored.
     assert (row["title"], row["author"], row["type"], row["body"], row["version"]) == (
-        "新題", "私", "Q&A", "<title>元</title><p>本文", 2)
+        "新題", "私", "未分類", "<title>元</title><p>本文", 2)
+    qa = sqlite3.connect(data_dir / "notes.db").execute("SELECT id FROM types WHERE name='Q&A'").fetchone()[0]
+    r = client.post(f"/pages/{pid}/types", headers=ORIGIN, follow_redirects=False,
+                    data={"version": "2", "type_id": str(qa)})
+    assert r.status_code == 303
+    row = rows(data_dir)[0]
+    assert (row["type"], row["body"], row["version"]) == ("Q&A", "<title>元</title><p>本文", 3)
     assert "新題" in row["search_text"] and "本文" in row["search_text"]
 
 

@@ -21,11 +21,11 @@ def test_values_stay_as_written(value):
 
 def test_empty_values_are_absent():
     d = parse_markdown(fm("title:\nauthor:\ntype:\ncreated:", "# 見出し\n"))
-    assert d["title"] == "見出し" and d["author"] == "" and d["type"] == "未分類" and d["notes"] == []
+    assert d["title"] == "見出し" and d["author"] == "" and d["types"] == [] and d["notes"] == []
 
 
 @pytest.mark.parametrize("src,key,want", [
-    ("type: Q&A", "type", "Q&A"),
+    ("type: Q&A", "types", ["Q&A"]),
     ("title: R&Dの調査", "title", "R&Dの調査"),
     ("title: A * B", "title", "A * B"),
     ("title: 'x &a y'", "title", "x &a y"),
@@ -50,7 +50,7 @@ def test_billion_laughs_is_refused():
 def test_basic_fixture():
     text = importer.normalize_body((FIX / "basic.md").read_text(encoding="utf-8"))
     d = parse_markdown(text, filename="basic.md")
-    assert (d["title"], d["author"], d["type"], d["created_at"]) == ("鶏むね肉の作り置き3種", "Muse", "自炊", "2026-12-19")
+    assert (d["title"], d["author"], d["types"], d["created_at"]) == ("鶏むね肉の作り置き3種", "Muse", ["自炊"], "2026-12-19")
     assert d["body"].startswith("\n# 鶏むね肉") and "title:" not in d["body"] and d["notes"] == []
 
 
@@ -64,7 +64,8 @@ def test_no_front_matter_title_order():
 def test_unknown_type_created_unsupported():
     d = parse_markdown(fm("type: ゲーム\ncreated: 昨日\ntags: [a]\nmood: ok"))
     joined = "".join(d["notes"])
-    assert d["type"] == "未分類" and "ゲーム" in joined and "昨日" in joined
+    # an unknown kind is kept by name for the confirmation screen; nothing says it became 未分類
+    assert d["types"] == ["ゲーム"] and "ゲーム" not in joined and "未分類" not in joined and "昨日" in joined
     assert "tags" in joined and "mood" in joined and d["created_at"] != "昨日"
 
 
@@ -117,7 +118,7 @@ def test_t3_04_bom_crlf():
     text = decode_bytes((FIX / "bom_crlf.md").read_bytes())
     assert "\ufeff" not in text and "\r" not in text
     d = parse_markdown(text)
-    assert d["title"] == "BOM付き" and d["type"] == "学習"
+    assert d["title"] == "BOM付き" and d["types"] == ["学習"]
     assert d["body"] == "\n# 見出し\n本文です。\n"
 
 

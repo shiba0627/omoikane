@@ -1,4 +1,6 @@
 """Import screens (Markdown and HTML)."""
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
@@ -9,6 +11,8 @@ from .sidebar import sidebar_ctx
 from ..uploads import read_import_form
 
 router = APIRouter()
+
+NOTICES = frozenset({"skipped_types"})
 
 
 def _render(request: Request, conn, name: str, ctx: dict, status: int = 200):
@@ -24,10 +28,15 @@ def _gone(request: Request, conn):
 def _confirm(request: Request, conn, draft_id: str, draft: dict, *, form: dict | None = None,
              message: str | None = None, status: int = 200):
     fmt = draft.get("format", "markdown")
-    form = form or {"title": draft["title"], "author": draft["author"], "type": draft["type"]}
+    matches = kinds.match_names(conn, importer.draft_type_names(draft))
+    form = form or {"title": draft["title"], "author": draft["author"],
+                    "type_ids": {m.type_id for m in matches if m.type_id is not None}, "register": set()}
     existing = pages.find_by_title(conn, form["title"])
+    notice = request.query_params.get("notice")
     return _render(request, conn, "import_confirm.html", {
-        "draft_id": draft_id, "draft": draft, "form": form, "types": kinds.options(conn),
+        "draft_id": draft_id, "draft": draft, "form": form, "all_types": kinds.with_counts(conn),
+        "matches": matches, "unregistered": [m for m in matches if m.type_id is None],
+        "notice": notice if notice in NOTICES else None,
         "existing": existing, "message": message,
         "fmt": fmt,
         "preview": render_markdown(draft["body"]) if fmt == "markdown" else None,
@@ -57,13 +66,12 @@ async def import_submit(request: Request):
         if has_paste and form.files:
             return back(["貼り付けとファイルの両方が入力されています。どちらか一方だけにしてください。"])
 
-        known = kinds.names(conn)
         items: list[tuple[str, dict]] = []  # (label, payload)
         errors: list[str] = []
         if has_paste:
             text = importer.normalize_body(form.paste)
             fmt = "html" if importer.looks_like_html(text) else "markdown"
-            items.append(("貼り付け", importer.parse_text(text, fmt, known=known)))
+            items.append(("貼り付け", importer.parse_text(text, fmt)))
         for up in form.files:
             label = up.name or "（名前なし）"
             try:
@@ -72,7 +80,7 @@ async def import_submit(request: Request):
                 name = importer.check_filename(up.name)
                 text = importer.decode_bytes(up.data)
                 items.append((label, importer.parse_text(text, importer.format_of_filename(name),
-                                                         filename=name, known=known)))
+                                                         filename=name)))
             except importer.ImportError_ as e:
                 errors.append(f"{label}：{e}")
         if not items and not errors:
@@ -102,19 +110,22 @@ def confirm(request: Request, draft_id: str, conn=Depends(get_conn)):
 
 @router.post("/import/{draft_id}")
 def save(request: Request, draft_id: str, mode: str = Form("new"), title: str = Form(""),
-         author: str = Form(""), type: str = Form("未分類"), existing_id: str = Form(""),
+         author: str = Form(""), type_id: Annotated[list[int], Form()] = [],
+         register: Annotated[list[int], Form()] = [], existing_id: str = Form(""),
          existing_version: str = Form(""), conn=Depends(get_conn)):
     try:
         draft = importer.get_draft(conn, draft_id)
     except importer.DraftGone:
         return _gone(request, conn)
-    form = {"title": pages.normalize_line(title), "author": pages.normalize_line(author), "type": type}
-    if type not in kinds.options(conn) or mode not in ("new", "append", "replace"):
+    form = {"title": pages.normalize_line(title), "author": pages.normalize_line(author),
+            "type_ids": set(type_id), "register": set(register)}
+    if mode not in ("new", "append", "replace"):
         return PlainTextResponse("入力が正しくありません", status_code=400)
     eid = int(existing_id) if existing_id.isdigit() else None
     ever = int(existing_version) if existing_version.isdigit() else None
     try:
-        saved = importer.save_draft(conn, draft_id, mode=mode, title=title, author=author, type_=type,
+        saved = importer.save_draft(conn, draft_id, mode=mode, title=title, author=author,
+                                    type_ids=type_id, register=register,
                                     existing_id=eid, existing_version=ever)
     except importer.DraftGone:
         return _gone(request, conn)
@@ -128,6 +139,8 @@ def save(request: Request, draft_id: str, mode: str = Form("new"), title: str = 
     except ValueError:
         return PlainTextResponse("入力が正しくありません", status_code=400)
     target = f"/import/{saved.next_draft}" if saved.next_draft else f"/pages/{saved.page_id}"
+    if saved.skipped:
+        target += "?notice=skipped_types"  # a fixed word only; the sentence is in the templates
     return RedirectResponse(target, status_code=303)
 
 
@@ -139,7 +152,7 @@ def change_format(request: Request, draft_id: str, format: str = Form(""), conn=
     try:
         draft = importer.get_draft(conn, draft_id)
         if draft.get("format", "markdown") != format:
-            importer.update_draft(conn, draft_id, importer.reparse(draft, format, kinds.names(conn)))
+            importer.update_draft(conn, draft_id, importer.reparse(draft, format))
     except importer.DraftGone:
         return _gone(request, conn)
     return RedirectResponse(f"/import/{draft_id}", status_code=303)

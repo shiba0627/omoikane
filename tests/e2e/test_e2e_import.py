@@ -30,7 +30,7 @@ def test_paste_confirm_save_view(live, make_page):
     paste_and_confirm(page, live, text)
     settle(page)
     assert page.input_value("#f-title") == "鶏むね肉の作り置き3種"
-    assert page.input_value("#f-author") == "Muse" and page.input_value("#f-type") == "自炊"
+    assert page.input_value("#f-author") == "Muse" and page.is_checked("label:has-text('自炊') input[name=type_id]")
     assert "title:" not in page.inner_text("#preview") and page.locator("#preview table").count() == 1
     page.click("button.primary")
     page.wait_for_url(lambda u: "/pages/" in u)
@@ -108,7 +108,7 @@ def test_409_screen_keeps_edited_fields(live, make_page):
     page.wait_for_url(lambda u: "/pages/" in u)
     paste_and_confirm(page, live, "# 衝突\n二つ目")
     page.fill("#f-author", "直した作成者")
-    page.select_option("#f-type", "学習")
+    page.check("label:has-text('学習') input[name=type_id]")
     page.check("input[name=mode][value=replace]")
     c = live.db()
     with c:
@@ -116,7 +116,7 @@ def test_409_screen_keeps_edited_fields(live, make_page):
     c.close()
     page.click("button.primary")
     page.wait_for_selector("text=別の場所で変更された")
-    assert page.input_value("#f-author") == "直した作成者" and page.input_value("#f-type") == "学習"
+    assert page.input_value("#f-author") == "直した作成者" and page.is_checked("label:has-text('学習') input[name=type_id]")
     w.console[:] = [m for m in w.console if "409" not in m]
     w.assert_clean(page)
 
@@ -169,4 +169,16 @@ def test_mobile_390(live, make_page):
     paste_and_confirm(page, live, wide)
     settle(page)
     assert page.evaluate(FITS)
+    w.assert_clean(page)
+
+
+def test_unregistered_kind_is_registered_from_the_confirm_screen(live, make_page):
+    page, w = make_page()
+    paste_and_confirm(page, live, "---\ntitle: 種類つき\ntype: 自炊, ゲーム\n---\n本文")
+    assert page.is_checked("label:has-text('自炊') input[name=type_id]")
+    assert not page.is_checked("input[name=register]")  # the default is "do not attach"
+    page.check("input[name=register]")
+    page.click("button.primary")
+    page.wait_for_url(lambda u: "/pages/" in u)
+    assert "自炊、ゲーム" in page.inner_text("p.meta")
     w.assert_clean(page)

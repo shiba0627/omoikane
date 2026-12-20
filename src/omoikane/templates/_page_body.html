@@ -2,6 +2,20 @@
   <h1>{{ page.title }}</h1>
   <p class="meta muted">{{ page.type }}{% if page.author %} ・ {{ page.author }}{% endif %} ・ {{ "HTML" if page.format == "html" else "Markdown" }} ・ 更新 {{ page.updated_at|localtime }} ・ 版 {{ page.version }}</p>
   {% if error %}<p class="notice" role="alert">エラー：{{ error }}</p>{% endif %}
+  {% if notice == "skipped_types" %}<p class="notice" role="status">削除された種類は付けませんでした。ほかの種類は保存されました。</p>{% endif %}
+  {% if all_types and not page.deleted_at %}
+  <details class="kinds-edit">
+    <summary>種類を付け外しする</summary>
+    <form method="post" action="/pages/{{ page.id }}/types">
+      <input type="hidden" name="version" value="{{ page.version }}">
+      <fieldset>
+        <legend>付ける種類（すべて外すと「未分類」になります）</legend>
+        {% for k in all_types %}<label class="check"><input type="checkbox" name="type_id" value="{{ k.id }}"{% if k.id in page_type_ids %} checked{% endif %}> {{ k.name }}</label>{% endfor %}
+      </fieldset>
+      <div class="actions"><button type="submit">種類を保存</button> <a href="/types">種類を管理する</a></div>
+    </form>
+  </details>
+  {% endif %}
   <div class="actions">
     <a class="button" href="/pages/{{ page.id }}/edit{{ sq }}">{{ "編集" if page.format == "markdown" else "情報を編集" }}</a>
     <form method="post" action="/pages/{{ page.id }}/trash" class="inline">

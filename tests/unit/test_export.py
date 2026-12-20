@@ -57,7 +57,7 @@ def test_t6_18_structure_trash_and_manifest(s):
     assert m["page_count"] == 2 and {p["id"] for p in m["pages"]} == {md, ht}
     entry = next(p for p in m["pages"] if p["id"] == md)
     assert entry == {"id": md, "path": "markdown/メモ.md", "title": "メモ", "format": "markdown",
-                     "author": "Muse", "type": "自炊", "version": 1, "created_at": "2026-12-19",
+                     "author": "Muse", "types": ["自炊"], "version": 1, "created_at": "2026-12-19",
                      "updated_at": entry["updated_at"], "imported_at": None}
     assert "body" not in entry and "search_text" not in entry
 
@@ -78,8 +78,8 @@ def test_t6_06_an_exported_md_comes_back_the_same(s, title, body):
     text = importer.decode_bytes(z.read(name))
     d = importer.parse_markdown(text, filename=name.split("/")[-1])
     row = pages.get(db.connect(s.db_path), pid)
-    assert (d["title"], d["author"], d["type"], d["created_at"], d["body"]) == (
-        row["title"], row["author"], row["type"], row["created_at"], row["body"])
+    assert (d["title"], d["author"], d["types"], d["created_at"], d["body"]) == (
+        row["title"], row["author"], [row["type"]], row["created_at"], row["body"])
     assert d["notes"] == []  # nothing is reported as lost
 
 

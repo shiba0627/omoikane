@@ -1,4 +1,4 @@
-"""Sidebar list: the search words and the type filter travel in the query string (?q=&type=)."""
+"""Sidebar list: the search words and the kind filter travel in the query string (?q=&type=3&type=none)."""
 from urllib.parse import urlencode, urlparse
 
 from fastapi import Request
@@ -6,10 +6,9 @@ from fastapi import Request
 from .. import kinds, pages
 
 
-def conditions(request: Request, conn) -> tuple[str, str]:
+def conditions(request: Request, conn) -> tuple[str, tuple[str, ...]]:
     q = request.query_params.get("q", "")[:pages.MAX_QUERY_LEN]
-    t = request.query_params.get("type", "")
-    return q, (t if t in kinds.options(conn) else "")
+    return q, kinds.parse_filter(conn, request.query_params.getlist("type"))
 
 
 def current_path(request: Request) -> str:
@@ -21,8 +20,16 @@ def current_path(request: Request) -> str:
 
 
 def sidebar_ctx(request: Request, conn, listing: "pages.Listing | None" = None) -> dict:
-    q, t = conditions(request, conn)
-    listing = listing or pages.search(conn, q, t)
-    sq = "?" + urlencode({k: v for k, v in (("q", q), ("type", t)) if v}) if (q or t) else ""
-    return {"pages": listing.items, "listing": listing, "q": q, "ftype": t, "sq": sq,
-            "types": kinds.options(conn), "cur": current_path(request)}
+    q, types = conditions(request, conn)
+    listing = listing or pages.search(conn, q, types)
+    pairs = ([("q", q)] if q else []) + [("type", t) for t in types]
+    sq = "?" + urlencode(pairs) if pairs else ""
+    rows, none_count = kinds.filter_options(conn)
+    names = [r["name"] for r in rows if str(r["id"]) in types]
+    if kinds.NONE in types:
+        names.append(kinds.NO_TYPE)
+    more_url = ("/search?" + urlencode([("q", q), *[("type", t) for t in types],
+                                        ("after_updated", listing.last["updated_at"]), ("after_id", listing.last["id"])])
+                if listing.has_more else "")
+    return {"more_url": more_url, "pages": listing.items, "listing": listing, "q": q, "ftypes": types, "fnames": names, "sq": sq,
+            "kind_filter": rows, "none_count": none_count, "cur": current_path(request)}

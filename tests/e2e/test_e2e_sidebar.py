@@ -25,20 +25,20 @@ def lines(page, selector):
 def test_menu_items_fit_on_one_line(live, make_page, width, height):
     seed(live, many("一覧", 60) + [(LONG, "x", "markdown", "自炊", 500)])
     page, w = make_page(width=width, height=height)
-    for path in ("/", "/pages/new", "/import", "/trash", "/data"):
+    for path in ("/", "/pages/new", "/import", "/types", "/trash", "/data"):
         page.goto(live.base + path)
         open_menu(page, width)
         top = page.locator("#sidebar .side-top .side-link")
         bottom = page.locator("#sidebar .side-bottom .side-link")
         assert top.all_inner_texts() == ["新規", "取り込み"]
-        assert bottom.all_inner_texts() == ["ゴミ箱", "データ", "ログアウト"]
-        assert lines(page, "#sidebar .side-top .side-link, #sidebar .side-bottom .side-link") == [1] * 5, path
+        assert bottom.all_inner_texts() == ["種類", "ゴミ箱", "データ", "ログアウト"]
+        assert lines(page, "#sidebar .side-top .side-link, #sidebar .side-bottom .side-link") == [1] * 6, path
         # same width, side by side
         a, b = top.nth(0).bounding_box(), top.nth(1).bounding_box()
         assert abs(a["width"] - b["width"]) < 1 and abs(a["y"] - b["y"]) < 1 and a["x"] < b["x"]
         # the bottom items are stacked, in this order
-        ys = [bottom.nth(i).bounding_box()["y"] for i in range(3)]
-        assert ys == sorted(ys) and len(set(ys)) == 3
+        ys = [bottom.nth(i).bounding_box()["y"] for i in range(4)]
+        assert ys == sorted(ys) and len(set(ys)) == 4
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
     w.assert_clean(page)
 

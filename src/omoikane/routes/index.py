@@ -24,9 +24,9 @@ def index(request: Request, conn=Depends(get_conn)):
 
 @router.get("/search")
 def search(request: Request, after_updated: str = "", after_id: int = 0, conn=Depends(get_conn)):
-    q, t = conditions(request, conn)
+    q, types = conditions(request, conn)
     after = (after_updated, after_id) if after_updated and after_id else None
-    listing = pages.search(conn, q, t, after=after)
+    listing = pages.search(conn, q, types, after=after)
     ctx = sidebar_ctx(request, conn, listing)
     templates = request.app.state.templates
     if request.headers.get("hx-request") == "true":
