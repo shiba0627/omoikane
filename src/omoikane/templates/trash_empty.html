@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}ゴミ箱を空にする - Omoikane{% endblock %}
+{% block content %}
+  <h1>ゴミ箱を空にする</h1>
+  {% if changed %}<p class="notice" role="alert">確認のあとで、ゴミ箱の中身が変わりました。何も消していません。新しい件数をご確認ください。</p>{% endif %}
+  {% if failed %}<p class="notice" role="alert">消せませんでした。何も消していません。もう一度お試しください。</p>{% endif %}
+  <p class="warn"><strong>ゴミ箱の{{ count }}件を完全に消します。元に戻せません。</strong></p>
+  <p>消えるのは、ゴミ箱にあるページと、そのページに付いていた種類の付け方です。ゴミ箱にないページと、種類の一覧は変わりません。</p>
+  <p id="last-backup">最後にバックアップを作った日時：{% if backup.last %}{{ backup.last }}{% else %}まだ作っていません{% endif %}{% if backup.stale %}（<strong>7日以上前、またはまだありません</strong>）{% endif %}<br>
+    <span class="muted small">間違えて消したときは、これより前に作ったバックアップからだけ戻せます。空にする前の自動バックアップは作りません。</span></p>
+  <form method="post" action="/trash/empty" class="actions">
+    <input type="hidden" name="digest" value="{{ digest }}">
+    <button type="submit" class="primary" id="confirm-empty">完全に消す</button>
+    <a href="/trash" id="cancel-empty">取り消し</a>
+  </form>
+{% endblock %}

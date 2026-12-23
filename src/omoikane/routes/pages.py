@@ -1,7 +1,9 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from .. import db, importer, kinds, pages
+from .. import backup, db, importer, kinds, pages
 from ..deps import get_conn
 from ..render import render_markdown
 from .sidebar import sidebar_ctx
@@ -56,7 +58,7 @@ def new_submit(title: str = Form(""), type: str = Form("未分類"), author: str
 @router.get("/pages/{page_id}")
 def view(request: Request, page_id: int, conn=Depends(get_conn)):
     page = _page_or_404(conn, page_id)
-    html = render_markdown(page["body"]) if page["format"] == "markdown" else None
+    html = render_markdown(page["body"], page["title"]) if page["format"] == "markdown" else None
     # Only a fixed word in the address picks a fixed sentence (the template); no free text travels.
     notice = request.query_params.get("notice") if request.query_params.get("notice") in NOTICES else None
     return _render(request, conn, "page_view.html", {
@@ -67,7 +69,7 @@ def view(request: Request, page_id: int, conn=Depends(get_conn)):
 def _edit_ctx(conn, page, form, own=None):
     md = page["format"] == "markdown"
     return {"page": page, "form": form, "version": page["version"],
-            "preview": render_markdown(form["body"]) if md else "", "own": own}
+            "preview": (render_markdown(form["body"], pages.derive_title(form["title"], form["body"])) if md else ""), "own": own}
 
 
 @router.get("/pages/{page_id}/edit")
@@ -92,7 +94,7 @@ def edit_submit(request: Request, page_id: int, version: int = Form(...), title:
         latest = pages.get(conn, page_id)
         return _render(request, conn, "conflict.html", {
             "page": latest, "own": own,
-            "latest_html": render_markdown(latest["body"]) if latest["format"] == "markdown" else None,
+            "latest_html": render_markdown(latest["body"], latest["title"]) if latest["format"] == "markdown" else None,
             "kind": "edit"}, status=409)
     return RedirectResponse(f"/pages/{page_id}", status_code=303)
 
@@ -153,15 +155,16 @@ async def replace_file(request: Request, page_id: int, version: int):
 
 
 @router.post("/preview")
-def preview(request: Request, body: str = Form(""), seq: str = Form("")):
-    html = render_markdown(pages.normalize_text(body))
+def preview(request: Request, body: str = Form(""), title: str = Form(""), seq: str = Form("")):
+    body = pages.normalize_text(body)
+    html = render_markdown(body, pages.derive_title(title, body))
     return HTMLResponse(html, headers={"X-Preview-Seq": seq[:20]})
 
 
 def _trash_conflict(request, conn, page_id):
     latest = pages.get(conn, page_id)
     return _render(request, conn, "conflict.html", {"page": latest, "own": None,
-                   "latest_html": render_markdown(latest["body"]) if latest["format"] == "markdown" else None,
+                   "latest_html": render_markdown(latest["body"], latest["title"]) if latest["format"] == "markdown" else None,
                    "kind": "trash"}, status=409)
 
 
@@ -186,5 +189,38 @@ def restore(request: Request, page_id: int, version: int = Form(...), conn=Depen
 
 
 @router.get("/trash")
-def trash_list(request: Request, conn=Depends(get_conn)):
-    return _render(request, conn, "trash.html", {"trashed": pages.list_trashed(conn)})
+def trash_list(request: Request, emptied: str = "", conn=Depends(get_conn)):
+    # `emptied` only ever prints as a number (the count just deleted)
+    return _render(request, conn, "trash.html", {
+        "trashed": pages.list_trashed(conn), "emptied": int(emptied) if emptied.isdigit() and len(emptied) < 9 else None})
+
+
+def _empty_ctx(request: Request, conn, **extra):
+    count, digest = pages.trash_fingerprint(conn)
+    now = datetime.fromtimestamp(request.app.state.clock())
+    return {"count": count, "digest": digest, "backup": backup.backup_status(request.app.state.settings, now), **extra}
+
+
+@router.get("/trash/empty")
+def empty_confirm(request: Request, conn=Depends(get_conn)):
+    """The one confirmation. It changes nothing."""
+    ctx = _empty_ctx(request, conn)
+    if ctx["count"] == 0:
+        return RedirectResponse("/trash", status_code=303)
+    return _render(request, conn, "trash_empty.html", ctx)
+
+
+@router.post("/trash/empty")
+def empty_run(request: Request, digest: str = Form(""), conn=Depends(get_conn)):
+    try:
+        count = pages.empty_trash(conn, digest)
+    except pages.TrashChanged:
+        # not what was confirmed: delete nothing, ask again with the new number
+        ctx = _empty_ctx(request, conn, changed=True)
+        if ctx["count"] == 0:
+            return RedirectResponse("/trash", status_code=303)
+        return _render(request, conn, "trash_empty.html", ctx, status=409)
+    except Exception:
+        ctx = _empty_ctx(request, conn, failed=True)
+        return _render(request, conn, "trash_empty.html", ctx, status=500)
+    return RedirectResponse(f"/trash?emptied={count}", status_code=303)

@@ -144,7 +144,7 @@ def test_set_password_in_another_process_works_on_the_running_server_without_a_r
     env = env_for(data_dir, port)
     settings = Settings(data_dir=data_dir, port=port)
     auth.set_password(settings, "first-password-123")
-    server = subprocess.Popen([sys.executable, "-m", "omoikane"], env=env, stdout=subprocess.DEVNULL,
+    server = subprocess.Popen([sys.executable, "-m", "omoikane", "--no-tray"], env=env, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL)
     try:
         wait_listening(port, server)

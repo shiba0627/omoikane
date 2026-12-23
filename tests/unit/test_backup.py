@@ -386,7 +386,7 @@ def test_t6_04_a_real_running_app_blocks_restore_and_a_real_restore_blocks_start
     port = _free_port()
     authhelp.ensure_password(live_settings)
     env = _env(live_settings.data_dir, port)
-    server = subprocess.Popen([sys.executable, "-m", "omoikane"], env=env, stdout=subprocess.DEVNULL,
+    server = subprocess.Popen([sys.executable, "-m", "omoikane", "--no-tray"], env=env, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL)
     try:
         import socket

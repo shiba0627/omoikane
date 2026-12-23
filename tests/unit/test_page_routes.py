@@ -40,11 +40,12 @@ def test_edit_page_has_editor_and_preview(client):
     assert "<textarea" in html and 'id="preview"' in html and "<h1>見出し</h1>" in html
 
 
-def test_index_shows_latest_page(client):
+def test_index_is_the_home_screen(client):
+    # v1.2 (SPEC 5.9): "/" guides to the import when empty; afterwards it lists pages, not their text
     assert "ページはまだありません" in client.get("/").text
-    new_page(client, title="最新のページ", body="本文だよ")
+    pid = new_page(client, title="最新のページ", body="本文だよ")
     html = client.get("/").text
-    assert "最新のページ" in html and "本文だよ" in html
+    assert "最新のページ" in html and f'href="/pages/{pid}"' in html and "本文だよ" not in html
 
 
 def test_crlf_posts_are_stored_as_lf(client, data_dir):

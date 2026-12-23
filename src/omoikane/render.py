@@ -227,8 +227,30 @@ def _build() -> MarkdownIt:
 _MD = _build()
 
 
-def render_markdown(text: str) -> str:
-    raw = _MD.render(text)
+def _heading_text(inline_token) -> str:
+    """Characters of a heading without the Markdown marks (bold, links...)."""
+    parts = [c.content for c in (inline_token.children or []) if c.type in ("text", "code_inline")]
+    return "".join(parts).strip()
+
+
+def _drop_title_heading(tokens: list, title: str) -> list:
+    """SPEC 5.8.1: when the first block is an h1 whose text equals the title, leave it out of the
+    display only. Blank lines make no token, so tokens[0] is the first element of the body."""
+    if (len(tokens) >= 3 and tokens[0].type == "heading_open" and tokens[0].tag == "h1"
+            and tokens[1].type == "inline" and tokens[2].type == "heading_close"
+            and _heading_text(tokens[1]) == title.strip()):
+        return tokens[3:]
+    return tokens
+
+
+def render_markdown(text: str, title: str | None = None) -> str:
+    """HTML of Markdown text. With `title` (Markdown pages' display only), a first h1 equal to it is left out."""
+    if title is None:
+        raw = _MD.render(text)
+    else:
+        env: dict = {}
+        tokens = _drop_title_heading(_MD.parse(text, env), title)
+        raw = _MD.renderer.render(tokens, _MD.options, env)
     return nh3.clean(
         raw,
         tags=TAGS,

@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse
+from datetime import datetime
 
-from .. import pages
+from fastapi import APIRouter, Depends, Request
+
+from .. import backup, pages
 from ..deps import get_conn
-from ..render import render_markdown
 from .sidebar import conditions, sidebar_ctx
 
 router = APIRouter()
@@ -11,14 +11,10 @@ router = APIRouter()
 
 @router.get("/")
 def index(request: Request, conn=Depends(get_conn)):
-    # The main area shows the newest page whatever the sidebar is filtered by.
-    recent = pages.search(conn, limit=1).items
-    latest = html = None
-    if recent:
-        latest = pages.get(conn, recent[0]["id"])
-        html = render_markdown(latest["body"]) if latest["format"] == "markdown" else None
+    """The home screen (SPEC 5.9): made from the database at every visit, nothing is written."""
     ctx = sidebar_ctx(request, conn)
-    ctx.update(page=latest, html=html)
+    now = datetime.fromtimestamp(request.app.state.clock())
+    ctx.update(home=pages.home_summary(conn), backup=backup.backup_status(request.app.state.settings, now))
     return request.app.state.templates.TemplateResponse(request, "index.html", ctx)
 
 

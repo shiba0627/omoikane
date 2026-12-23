@@ -1,4 +1,4 @@
-<article class="page">
+<article class="page{% if page.format == 'html' %} page-html{% endif %}">
   <h1>{{ page.title }}</h1>
   <p class="meta muted">{{ page.type }}{% if page.author %} ・ {{ page.author }}{% endif %} ・ {{ "HTML" if page.format == "html" else "Markdown" }} ・ 更新 {{ page.updated_at|localtime }} ・ 版 {{ page.version }}</p>
   {% if error %}<p class="notice" role="alert">エラー：{{ error }}</p>{% endif %}

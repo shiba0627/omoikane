@@ -2,6 +2,7 @@
 {% block title %}ゴミ箱 - Omoikane{% endblock %}
 {% block content %}
   <h1>ゴミ箱</h1>
+  {% if emptied is not none %}<p class="notice" role="status">ゴミ箱の{{ emptied }}件を完全に消しました。</p>{% endif %}
   {% if trashed %}
   <ul class="trash-list">
     {% for p in trashed %}
@@ -15,7 +16,9 @@
     </li>
     {% endfor %}
   </ul>
+  <p><a class="button" id="empty-trash" href="/trash/empty">ゴミ箱を空にする</a></p>
   {% else %}
   <p class="muted">ゴミ箱は空です。</p>
+  <p><button type="button" id="empty-trash" disabled>ゴミ箱を空にする</button></p>
   {% endif %}
 {% endblock %}

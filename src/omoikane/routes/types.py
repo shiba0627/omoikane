@@ -82,14 +82,14 @@ def set_page_types(request: Request, page_id: int, version: int = Form(...),
     except pages.InTrash:
         page = pages.get(conn, page_id)
         return _render(request, conn, "page_view.html", {
-            "page": page, "html": render_markdown(page["body"]) if page["format"] == "markdown" else None,
+            "page": page, "html": render_markdown(page["body"], page["title"]) if page["format"] == "markdown" else None,
             "all_types": kinds.with_counts(conn), "page_type_ids": kinds.page_type_ids(conn, page_id),
             "error": "ゴミ箱にあるページの種類は変えられません。先に元に戻してください。"}, status=409)
     except pages.Conflict:
         latest = pages.get(conn, page_id)
         return _render(request, conn, "conflict.html", {
             "page": latest, "own": None, "kind": "types",
-            "latest_html": render_markdown(latest["body"]) if latest["format"] == "markdown" else None},
+            "latest_html": render_markdown(latest["body"], latest["title"]) if latest["format"] == "markdown" else None},
             status=409)
     url = f"/pages/{page_id}" + ("?notice=skipped_types" if skipped else "")
     return RedirectResponse(url, status_code=303)

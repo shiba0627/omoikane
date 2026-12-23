@@ -1,8 +1,67 @@
 {% extends "base.html" %}
 {% block content %}
-  {% if page %}{% include "_page_body.html" %}
-  {% else %}
+<section class="home">
   <h1>Omoikane</h1>
+  <div class="home-entry">
+    <a class="button" href="/import">取り込み</a>
+    <a class="button" href="/pages/new">新規</a>
+    <form class="home-search" role="search" action="/search" method="get">
+      <label class="visually-hidden" for="home-q">検索語</label>
+      <input type="search" id="home-q" name="q" placeholder="タイトルと本文を検索" autocomplete="off" maxlength="200">
+      <button type="submit">検索</button>
+    </form>
+  </div>
+
+  <p class="muted small">ゴミ箱のページは、ゴミ箱の件数を除くすべての数と一覧に含めていません（サイドバーと同じ数え方です）。</p>
+
+  {% if home.total == 0 %}
   <p class="muted">ページはまだありません。「新規」から作るか、<a href="/import">取り込み</a>からMarkdownを入れられます。</p>
   {% endif %}
+
+  <div class="home-grid">
+    <section class="boxed" id="home-total">
+      <h2>ページの総数</h2>
+      <p class="big">{{ home.total }}</p>
+      <p class="muted">Markdown {{ home.markdown }}　HTML {{ home.html }}</p>
+    </section>
+
+    <section class="boxed" id="home-backup">
+      <h2>バックアップの状況</h2>
+      {% if backup.stale %}
+      <p class="notice" role="alert"><strong>{% if backup.last %}最後のバックアップから7日以上たっています（{{ backup.last }}）。{% else %}まだバックアップを作っていません。{% endif %}</strong>
+        <a href="/data">「データ」の画面</a>でバックアップを作ってください。</p>
+      {% else %}
+      <p>最後に作った日時：{{ backup.last }}</p>
+      {% endif %}
+      <p class="muted small">画面、コマンド、常駐アイコンで作ったものだけを数えます。別の端末へのコピーは、アプリからは分かりません。</p>
+    </section>
+
+    <section class="boxed" id="home-trash">
+      <h2>ゴミ箱</h2>
+      <p><a href="/trash">ゴミ箱に{{ home.trash }}件</a></p>
+    </section>
+  </div>
+
+  <section id="home-kinds">
+    <h2>種類ごとの数</h2>
+    <ul class="plain home-kinds">
+      {% for k in home.kinds %}<li><a href="/search?type={{ k.id }}">{{ k.name }}</a><span class="count">（{{ k.pages }}）</span></li>{% endfor %}
+      <li id="home-none"><a href="/search?type=none">未分類</a><span class="count">（{{ home.none_count }}）</span></li>
+    </ul>
+  </section>
+
+  <section id="home-updated">
+    <h2>最近更新したページ（{{ home.updated|length }}件）</h2>
+    {% if home.updated %}
+    <ul class="plain">{% for p in home.updated %}<li><a href="/pages/{{ p.id }}">{{ p.title }}</a> <span class="tag">{{ "HTML" if p.format == "html" else "Markdown" }}</span> <span class="small muted">{{ p.type }} ・ {{ p.updated_at|localtime }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="muted">なし</p>{% endif %}
+  </section>
+
+  <section id="home-imported">
+    <h2>最近取り込んだページ（{{ home.imported|length }}件）</h2>
+    {% if home.imported %}
+    <ul class="plain">{% for p in home.imported %}<li><a href="/pages/{{ p.id }}">{{ p.title }}</a> <span class="tag">{{ "HTML" if p.format == "html" else "Markdown" }}</span> <span class="small muted">{{ p.type }} ・ {{ p.imported_at|localtime }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="muted">なし</p>{% endif %}
+  </section>
+</section>
 {% endblock %}

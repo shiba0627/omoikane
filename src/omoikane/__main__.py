@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import getpass
+import os
+import socket
 import sys
 from pathlib import Path
 
 import uvicorn
 
-from . import auth, backup, config, db
+from . import auth, backup, config, db, tray
 from .app import create_app
 from .config import load_settings
 
@@ -45,9 +47,7 @@ def backup_command() -> int:
     settings = load_settings()
     print(f"データの場所: {settings.data_dir}", flush=True)
     try:
-        with backup.work_lock(settings):
-            backup.recover(settings)
-            path = backup.create_backup(settings)
+        path = backup.create_backup_locked(settings)
     except backup.BackupError as e:
         print(f"バックアップを作れませんでした。{e}")
         return 1
@@ -135,49 +135,82 @@ def set_host_command(arg: str | None) -> int:
     return 0
 
 
-def serve() -> int:
+def _port_free(port: int) -> bool:
+    """Whether 127.0.0.1:port can be bound right now (checked before the icon is shown)."""
+    with socket.socket() as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def serve(show_tray: bool = True) -> int:
+    """Start the app. With a console the messages are printed; started without one (pythonw,
+    a shortcut) nobody would see them, so they also go to a message box (SPEC 5.11)."""
+    windowless = sys.stdout is None
+    if windowless:  # pythonw has no stdout/stderr; print() would fail
+        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+    def fail(message: str) -> int:
+        print(message, flush=True)
+        if windowless:
+            tray.show_error(message)
+        return 1
+
     settings = load_settings()
     print(f"データの場所: {settings.data_dir}", flush=True)
+    password_help = ("パスワードが設定されていないため、起動しません。次のコマンドで設定してください。\n"
+                     f"  {auth.HELP_SET_PASSWORD}")
     try:
         auth.require_password(settings)
     except auth.PasswordNotSet:
-        print("パスワードが設定されていないため、起動しません。次のコマンドで設定してください。\n"
-              f"  {auth.HELP_SET_PASSWORD}", flush=True)
-        return 1
+        return fail(password_help)
     try:
         # lock, then recover(), then init_db(): nothing opens the database before a cut-short
         # restore has been finished or undone
         instance = backup.acquire_instance(settings)
     except backup.BackupError as e:
-        print(str(e), flush=True)
-        return 1
+        return fail(str(e))  # also "already running": no second icon is ever made
+    controller = None
     try:
         try:
             backup.recover(settings)
             db.init_db(settings.db_path, settings.backups_dir)
         except db.DatabaseTooNew as e:
-            print(db.too_new_message(e.found, e.supported), flush=True)
-            return 1
+            return fail(db.too_new_message(e.found, e.supported))
         except backup.BackupError as e:
-            print(str(e), flush=True)
-            return 1
+            return fail(str(e))
         except Exception as e:
-            print(f"起動の準備に失敗しました（{e}）。データは変更していません。", flush=True)
-            return 1
+            return fail(f"起動の準備に失敗しました（{e}）。データは変更していません。")
         finally:
             instance.release_work()
         backup.sweep_tmp(settings)
         try:
             app = create_app(settings)
         except auth.PasswordNotSet:
-            print("パスワードが設定されていないため、起動しません。次のコマンドで設定してください。\n"
-                  f"  {auth.HELP_SET_PASSWORD}", flush=True)
-            return 1
+            return fail(password_help)
+        if not _port_free(settings.port):
+            return fail(f"ポート{settings.port}がすでに使われているため、起動できません。"
+                        "Omoikaneがほかで動いていないか確かめてください。")
         print(f"http://localhost:{settings.port} で起動します（Ctrl+C で停止）", flush=True)
         # Bind to loopback only; there is intentionally no option to change it.
-        uvicorn.run(app, host="127.0.0.1", port=settings.port, access_log=False)
+        extra = {"log_config": None} if windowless else {}
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=settings.port, access_log=False, **extra))
+        if show_tray:
+            controller = tray.start_tray(settings, server)
+        try:
+            server.run()
+        except KeyboardInterrupt:
+            pass
+        except SystemExit:
+            if not server.started:  # uvicorn gives up this way when it cannot listen
+                return fail(f"ポート{settings.port}で待ち受けを始められませんでした。"
+                            "Omoikaneがほかで動いていないか確かめてください。")
         return 0
     finally:
+        if controller is not None:
+            controller.shutdown()  # waits for a backup in progress, then removes the icon
         instance.release()
 
 
@@ -185,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if not args:
         return serve()
+    if args == ["--no-tray"]:  # no icon: for the automatic tests and for development
+        return serve(show_tray=False)
     if args == ["set-password"]:
         return set_password_command()
     if args == ["backup"]:

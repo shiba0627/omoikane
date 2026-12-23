@@ -370,6 +370,8 @@ def test_html_info_edit_conflict_shows_latest(client, data_dir):
 
 def test_view_html_page_and_index(client):
     pid = import_html(client, "<title>t</title><p>x")
-    for url in (f"/pages/{pid}", "/"):
-        text = client.get(url).text
-        assert f'src="/pages/{pid}/raw"' in text and "ファイルを置き換える" in text and "情報を編集" in text
+    text = client.get(f"/pages/{pid}").text
+    assert f'src="/pages/{pid}/raw"' in text and "ファイルを置き換える" in text and "情報を編集" in text
+    # v1.2: "/" is the home screen; it lists the page and no longer shows a page's content
+    home = client.get("/").text
+    assert f'href="/pages/{pid}"' in home and "<iframe" not in home

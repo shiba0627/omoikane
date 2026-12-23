@@ -32,7 +32,7 @@
     </div>
     <div class="editor-grid" data-tab="edit">
       <div class="pane pane-edit">
-        {{ textarea("body", form.body, 'id="f-body" rows="24" hx-post="/preview" hx-trigger="input changed delay:400ms" hx-target="#preview" hx-swap="innerHTML" hx-sync="this:replace"') }}
+        {{ textarea("body", form.body, 'id="f-body" rows="24" hx-post="/preview" hx-include="#f-title" hx-trigger="input changed delay:400ms, input from:#f-title delay:400ms" hx-target="#preview" hx-swap="innerHTML" hx-sync="this:replace"') }}
       </div>
       <div class="pane pane-preview">
         <div id="preview" class="rendered" aria-live="polite">{{ preview|safe }}</div>

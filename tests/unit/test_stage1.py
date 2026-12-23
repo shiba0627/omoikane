@@ -120,7 +120,22 @@ def test_no_inline_script_or_style(client):
 
 def test_t1_07_loopback_only(monkeypatch, data_dir):
     captured = {}
-    monkeypatch.setattr(entry.uvicorn, "run", lambda app, **kw: captured.update(kw))
+
+    class FakeServer:  # the real one would listen; only the configuration it was given is looked at
+        started = True
+
+        def __init__(self, config):
+            captured["host"], captured["access_log"], captured["port"] = config.host, config.access_log, config.port
+
+        def run(self):
+            pass
+
+    import socket
+    with socket.socket() as sock:  # a free port: the real 8765 may be in use by the app itself
+        sock.bind(("127.0.0.1", 0))
+        monkeypatch.setenv("OMOIKANE_PORT", str(sock.getsockname()[1]))
+    monkeypatch.setattr(entry.uvicorn, "Server", FakeServer)
+    monkeypatch.setattr(entry.tray, "start_tray", lambda settings, server: None)  # no icon in a test
     authhelp.ensure_password(entry.load_settings())  # OMOIKANE_DATA_DIR is a temporary folder here
     assert entry.main([]) == 0
     assert captured["host"] == "127.0.0.1"

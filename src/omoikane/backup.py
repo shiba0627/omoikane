@@ -307,10 +307,39 @@ def list_backups(settings) -> list[dict]:
     return out
 
 
+STALE_DAYS = 7
+
+
+def last_manual_backup(settings) -> dict | None:
+    """The newest backup made on purpose (screen, command, tray icon: `notes-…db`). The ones made
+    automatically before a restore or a migration are not counted (SPEC 5.9)."""
+    try:
+        items = [i for i in list_backups(settings) if i["kind"] == KIND_LABEL["notes"]]
+    except OSError:
+        return None
+    return items[0] if items else None
+
+
+def backup_status(settings, now: datetime) -> dict:
+    """{"last": text or "", "stale": bool}. stale: none yet, or the last one is STALE_DAYS or more old."""
+    last = last_manual_backup(settings)
+    if last is None:
+        return {"last": "", "stale": True}
+    return {"last": last["when"].strftime("%Y-%m-%d %H:%M"), "stale": (now - last["when"]).days >= STALE_DAYS}
+
+
 def create_backup(settings) -> Path:
     if not settings.db_path.exists():
         raise BackupError("データベースがまだありません。")
     return db.snapshot(settings.db_path, settings.backups_dir / f"notes-{db.stamp()}.db")
+
+
+def create_backup_locked(settings) -> Path:
+    """What `uv run omoikane backup` does, also for the tray icon: take the work lock, finish a
+    restore that was cut short (if any), then make the backup. The app may be running."""
+    with work_lock(settings):
+        recover(settings)
+        return create_backup(settings)
 
 
 def describe_db(path: Path) -> dict:

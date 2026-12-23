@@ -1,6 +1,7 @@
 """Page storage (no web code here)."""
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
@@ -16,6 +17,10 @@ class Conflict(Exception):
 
 class NotFound(Exception):
     pass
+
+
+class TrashChanged(Exception):
+    """The trash is not what the person confirmed (SPEC 5.10). Nothing was deleted."""
 
 
 class InTrash(Exception):
@@ -294,3 +299,60 @@ def set_types(conn, page_id: int, expected_version: int, type_ids: list[int]) ->
             raise Conflict(page_id)
         kinds.set_page_kinds(conn, page_id, wanted)
     return skipped
+
+
+RECENT_UPDATED = 10
+RECENT_IMPORTED = 5
+
+
+def home_summary(conn: sqlite3.Connection) -> dict:
+    """The numbers of the home screen (SPEC 5.9). Read only. Pages in the trash are counted only
+    as `trash`; every other number leaves them out, like the sidebar."""
+    total = {r["format"]: r["n"] for r in conn.execute(
+        "SELECT format, count(*) AS n FROM pages WHERE deleted_at IS NULL GROUP BY format")}
+    updated = conn.execute(
+        f"SELECT id, title, format, {kinds.TYPE_SQL} AS type, updated_at FROM pages WHERE deleted_at IS NULL "
+        "ORDER BY updated_at DESC, id DESC LIMIT ?", (RECENT_UPDATED,)).fetchall()
+    imported = conn.execute(
+        f"SELECT id, title, format, {kinds.TYPE_SQL} AS type, imported_at FROM pages "
+        "WHERE deleted_at IS NULL AND imported_at IS NOT NULL ORDER BY imported_at DESC, id DESC LIMIT ?",
+        (RECENT_IMPORTED,)).fetchall()
+    trash = conn.execute("SELECT count(*) FROM pages WHERE deleted_at IS NOT NULL").fetchone()[0]
+    kind_rows, none_count = kinds.filter_options(conn)
+    return {"total": sum(total.values()), "markdown": total.get("markdown", 0), "html": total.get("html", 0),
+            "updated": updated, "imported": imported, "trash": trash,
+            "kinds": kind_rows, "none_count": none_count}
+
+
+def trash_fingerprint(conn: sqlite3.Connection) -> tuple[int, str]:
+    """(number of pages in the trash, a digest of exactly which ones). The digest covers each page's
+    id, version and deleted_at, so moving a page in or out, or out and in again, changes it."""
+    rows = conn.execute(
+        "SELECT id, version, deleted_at FROM pages WHERE deleted_at IS NOT NULL ORDER BY id").fetchall()
+    digest = hashlib.sha256("\n".join(f"{r[0]}|{r[1]}|{r[2]}" for r in rows).encode("utf-8")).hexdigest()
+    return len(rows), digest
+
+
+def empty_trash(conn: sqlite3.Connection, confirmed: str) -> int:
+    """Delete for good every page in the trash and its page_types rows (SPEC 5.10). Returns the count.
+
+    `confirmed` is the digest the person was shown. It is compared again inside the same write
+    transaction (BEGIN IMMEDIATE: nobody else can write between the check and the delete). If the
+    trash is different now, TrashChanged is raised and nothing is deleted. Any failure rolls the
+    whole thing back. The kinds list (`types`) and pages outside the trash are never touched."""
+    conn.commit()  # nothing of ours may be open; the explicit BEGIN below starts the one transaction
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        count, digest = trash_fingerprint(conn)
+        if digest != confirmed:
+            raise TrashChanged()
+        conn.execute("DELETE FROM page_types WHERE page_id IN (SELECT id FROM pages WHERE deleted_at IS NOT NULL)")
+        deleted = conn.execute("DELETE FROM pages WHERE deleted_at IS NOT NULL").rowcount
+        if deleted != count:
+            raise sqlite3.IntegrityError("the number of deleted pages differs from the confirmed number")
+        conn.execute("COMMIT")
+        return deleted
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
