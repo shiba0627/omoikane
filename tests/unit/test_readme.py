@@ -25,7 +25,7 @@ def test_t9_61_no_personal_names():
     assert not re.search(r"C:\\Users\\(?!（)", README)               # only the placeholder form of the path
     for host in re.findall(r"[\w-]+\.[\w-]+\.ts\.net", README):      # only placeholder host names
         assert host.startswith("（"), host
-    for word in ("bando", "shiba", "gmail"):
+    for word in (Path.home().name.lower(), "shiba", "gmail"):    # this PC's user name is read at run time, not written here
         assert word not in README.lower()
     assert not re.search(r"https?://[\w-]+\.ts\.net", README)
 
